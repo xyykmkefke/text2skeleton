@@ -1,0 +1,50 @@
+{
+  "canvas": { "width": 800, "height": 800 },
+  "parts": [
+    { "id": "flame-outer", "role": "accent", "shape": { "type": "path", "segments": [
+      { "c": "M", "x": 360, "y": 640 },
+      { "c": "Q", "cx": 400, "cy": 792, "x": 440, "y": 640 }
+    ] } },
+    { "id": "flame-inner", "role": "highlight", "shape": { "type": "path", "segments": [
+      { "c": "M", "x": 376, "y": 640 },
+      { "c": "Q", "cx": 400, "cy": 738, "x": 424, "y": 640 }
+    ] } },
+    { "id": "wing-l", "role": "body", "shape": { "type": "polygon", "points": [
+      { "x": 344, "y": 470 }, { "x": 246, "y": 606 }, { "x": 344, "y": 566 }
+    ] } },
+    { "id": "wing-r", "role": "body", "shape": { "type": "polygon", "points": [
+      { "x": 456, "y": 470 }, { "x": 554, "y": 606 }, { "x": 456, "y": 566 }
+    ] } },
+    { "id": "body", "role": "body", "shape": { "type": "path", "segments": [
+      { "c": "M", "x": 338, "y": 298 },
+      { "c": "Q", "cx": 328, "cy": 500, "x": 400, "y": 642 },
+      { "c": "Q", "cx": 472, "cy": 500, "x": 462, "y": 298 },
+      { "c": "L", "x": 338, "y": 298 }
+    ] } },
+    { "id": "band", "role": "stripe", "width": 12, "segments": [
+      { "c": "M", "x": 340, "y": 440 },
+      { "c": "Q", "cx": 400, "cy": 456, "x": 460, "y": 440 }
+    ] },
+    { "id": "nose-cone", "role": "accent", "shape": { "type": "polygon", "points": [
+      { "x": 338, "y": 302 }, { "x": 462, "y": 302 }, { "x": 400, "y": 148 }
+    ] } },
+    { "id": "nozzle", "role": "body", "shape": { "type": "polygon", "points": [
+      { "x": 362, "y": 636 }, { "x": 438, "y": 636 }, { "x": 452, "y": 664 }, { "x": 348, "y": 664 }
+    ] } },
+    { "id": "window-ring", "role": "soft", "shape": { "type": "ellipse", "cx": 400, "cy": 386, "rx": 48, "ry": 48 } },
+    { "id": "window-glass", "role": "eye", "shape": { "type": "ellipse", "cx": 400, "cy": 386, "rx": 34, "ry": 34 } },
+    { "id": "window-glint", "role": "highlight", "shape": { "type": "ellipse", "cx": 386, "cy": 372, "rx": 9, "ry": 9 } },
+    { "id": "body-line", "role": "line", "width": 5, "segments": [
+      { "c": "M", "x": 352, "y": 520 },
+      { "c": "Q", "cx": 400, "cy": 534, "x": 448, "y": 520 }
+    ] },
+    { "id": "star-l", "role": "whisker", "width": 6, "segments": [
+      { "c": "M", "x": 172, "y": 232 },
+      { "c": "L", "x": 196, "y": 256 }
+    ] },
+    { "id": "star-r", "role": "whisker", "width": 6, "segments": [
+      { "c": "M", "x": 636, "y": 300 },
+      { "c": "L", "x": 612, "y": 324 }
+    ] }
+  ]
+}

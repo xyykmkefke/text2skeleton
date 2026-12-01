@@ -1,0 +1,138 @@
+/**
+ * 语义层管线：文本 → LLM(≤3 轮, 温度收紧) → schema 预验 → genart 深校验
+ *   → buildPackage(skeleton-flat) → 作品包 + 指纹 + SVG。
+ *
+ * 校验双保险：
+ * - ajv 过 src/schema.json（draft-07 结构层：未知字段、枚举、类型）；
+ * - genart validateSkeleton 深校验（数值层：坐标界内、椭圆外接圆、id 唯一）。
+ * 失败信息结构化回喂 LLM 进入下一轮——错误信息本身就是最好的 few-shot 修正信号。
+ */
+import Ajv from "ajv";
+import { readFileSync } from "node:fs";
+import { join, dirname } from "node:path";
+import { fileURLToPath } from "node:url";
+import { buildSystemPrompt, buildRetryMessage, PROMPT_VERSION } from "./prompt.js";
+import { validateSkeleton, SKELETON_SCHEMA_VERSION } from "./genart.js";
+import { buildPackage, generateIR, renderSVG } from "./genart.js";
+
+const HERE = dirname(fileURLToPath(import.meta.url));
+const schemaJSON = JSON.parse(readFileSync(join(HERE, "schema.json"), "utf8"));
+const ajv = new Ajv({ allErrors: true, strict: false });
+const validateSchema = ajv.compile(schemaJSON);
+
+export const RETRY_TEMPERATURES = [0.7, 0.4, 0.2];
+
+/** 从 LLM 原始输出提取 JSON：剥 markdown 栅栏、截取首尾大括号。 */
+export function extractJSON(raw) {
+  if (typeof raw !== "string" || raw.trim() === "") return { ok: false, error: "LLM 输出为空" };
+  let text = raw.trim();
+  const fence = text.match(/```(?:json)?\s*([\s\S]*?)```/i);
+  if (fence) text = fence[1].trim();
+  const start = text.indexOf("{");
+  const end = text.lastIndexOf("}");
+  if (start === -1 || end === -1 || end <= start) {
+    return { ok: false, error: "输出中没有找到 JSON 对象（缺少 { }）" };
+  }
+  text = text.slice(start, end + 1);
+  try {
+    return { ok: true, value: JSON.parse(text) };
+  } catch (e) {
+    return { ok: false, error: `JSON 解析失败: ${e.message}` };
+  }
+}
+
+/** schema 预验（ajv）。合法返回 null，否则返回错误信息数组。 */
+export function schemaErrors(value) {
+  const ok = validateSchema(value);
+  if (ok) return null;
+  return validateSchema.errors.map((e) => {
+    const where = e.instancePath || "(根)";
+    if (e.keyword === "additionalProperties") {
+      return `${where}: 存在未定义的字段 "${e.params.additionalProperty}"`;
+    }
+    if (e.keyword === "oneOf") {
+      return `${where}: 部件结构不合法（必须且只能提供 shape（fill 部件）或 segments+width（stroke 部件）其一）`;
+    }
+    return `${where}: ${e.message}`;
+  });
+}
+
+/** 深校验（genart validateSkeleton）。合法返回干净骨架，非法抛错。 */
+export function deepValidate(value) {
+  return validateSkeleton(value);
+}
+
+/**
+ * 文本 → 骨架 → 作品包。
+ * @returns 成功 { ok:true, skeleton, pack, fingerprint, svg, rounds, attempts, meta }
+ *          失败 { ok:false, attempts, meta }
+ */
+export async function textToSkeleton({
+  text,
+  provider,
+  seed = 42,
+  palette = "dorian",
+  width = 800,
+  height = 800,
+  maxRounds = RETRY_TEMPERATURES.length,
+} = {}) {
+  if (!text || typeof text !== "string") throw new Error("text 必须是非空字符串");
+  if (!provider) throw new Error("必须提供 provider（createProvider 的产物）");
+  const messages = [
+    { role: "system", content: buildSystemPrompt() },
+    { role: "user", content: text },
+  ];
+  const attempts = [];
+  for (let round = 0; round < maxRounds; round++) {
+    const temperature = RETRY_TEMPERATURES[Math.min(round, RETRY_TEMPERATURES.length - 1)];
+    const raw = await provider.chat(messages, { temperature, responseFormat: "json" });
+
+    const ex = extractJSON(raw);
+    if (!ex.ok) {
+      attempts.push({ round, temperature, ok: false, errors: [ex.error] });
+      messages.push({ role: "assistant", content: raw });
+      messages.push({ role: "user", content: buildRetryMessage([ex.error]) });
+      continue;
+    }
+
+    let errors = schemaErrors(ex.value);
+    if (errors) {
+      attempts.push({ round, temperature, ok: false, errors });
+      messages.push({ role: "assistant", content: raw });
+      messages.push({ role: "user", content: buildRetryMessage(errors) });
+      continue;
+    }
+
+    let clean;
+    try {
+      clean = deepValidate(ex.value);
+    } catch (e) {
+      errors = [e.message];
+      attempts.push({ round, temperature, ok: false, errors });
+      messages.push({ role: "assistant", content: raw });
+      messages.push({ role: "user", content: buildRetryMessage(errors) });
+      continue;
+    }
+
+    const pack = buildPackage({
+      seed,
+      algorithm: "skeleton-flat",
+      params: { skeleton: clean, palette },
+      render: { target: "svg", width, height },
+    });
+    const ir = generateIR(pack, pack.render);
+    const svg = renderSVG(ir, pack.render);
+    attempts.push({ round, temperature, ok: true });
+    return {
+      ok: true,
+      skeleton: clean,
+      pack,
+      fingerprint: pack.fingerprint,
+      svg,
+      rounds: round + 1,
+      attempts,
+      meta: { prompt: PROMPT_VERSION, schema: SKELETON_SCHEMA_VERSION, palette, seed, width, height },
+    };
+  }
+  return { ok: false, attempts, meta: { prompt: PROMPT_VERSION, schema: SKELETON_SCHEMA_VERSION } };
+}

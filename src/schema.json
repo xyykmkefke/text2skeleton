@@ -1,0 +1,129 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://raw.githubusercontent.com/xyykmkefke/genart-runtime/main/spec/skeleton-schema-v1.md",
+  "title": "skeleton/1 骨架 JSON（text2skeleton 语义层输出目标）",
+  "description": "单主体扁平插画的几何参数表。结构与 genart-runtime src/skeleton.js 保持一致（单一真源）；坐标界内等数值细节由 genart validateSkeleton 深校验兜底，此处只约束结构。",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["canvas", "parts"],
+  "properties": {
+    "canvas": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["width", "height"],
+      "properties": {
+        "width": { "type": "integer", "minimum": 100, "maximum": 4096 },
+        "height": { "type": "integer", "minimum": 100, "maximum": 4096 }
+      }
+    },
+    "parts": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 200,
+      "items": { "$ref": "#/definitions/part" }
+    }
+  },
+  "definitions": {
+    "point": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["x", "y"],
+      "properties": {
+        "x": { "type": "number" },
+        "y": { "type": "number" }
+      }
+    },
+    "segments": {
+      "type": "array",
+      "minItems": 2,
+      "items": {
+        "oneOf": [
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["c", "x", "y"],
+            "properties": {
+              "c": { "enum": ["M", "L"] },
+              "x": { "type": "number" },
+              "y": { "type": "number" }
+            }
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["c", "cx", "cy", "x", "y"],
+            "properties": {
+              "c": { "const": "Q" },
+              "cx": { "type": "number" },
+              "cy": { "type": "number" },
+              "x": { "type": "number" },
+              "y": { "type": "number" }
+            }
+          }
+        ]
+      }
+    },
+    "shape": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["type", "cx", "cy", "rx", "ry"],
+          "properties": {
+            "type": { "const": "ellipse" },
+            "cx": { "type": "number" },
+            "cy": { "type": "number" },
+            "rx": { "type": "number", "exclusiveMinimum": 0 },
+            "ry": { "type": "number", "exclusiveMinimum": 0 }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["type", "points"],
+          "properties": {
+            "type": { "const": "polygon" },
+            "points": { "type": "array", "minItems": 3, "items": { "$ref": "#/definitions/point" } }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["type", "segments"],
+          "properties": {
+            "type": { "const": "path" },
+            "segments": { "$ref": "#/definitions/segments" }
+          }
+        }
+      ]
+    },
+    "part": {
+      "oneOf": [
+        {
+          "description": "fill 部件：闭合形状",
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["id", "role", "shape"],
+          "properties": {
+            "id": { "type": "string", "minLength": 1, "maxLength": 40 },
+            "role": { "enum": ["body", "accent", "soft", "eye", "pupil", "highlight", "blush"] },
+            "shape": { "$ref": "#/definitions/shape" }
+          }
+        },
+        {
+          "description": "stroke 部件：开放线",
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["id", "role", "segments", "width"],
+          "properties": {
+            "id": { "type": "string", "minLength": 1, "maxLength": 40 },
+            "role": { "enum": ["body", "stripe", "soft", "line", "whisker"] },
+            "segments": { "$ref": "#/definitions/segments" },
+            "width": { "type": "number", "minimum": 1, "maximum": 80 },
+            "linecap": { "enum": ["butt", "round", "square"] }
+          }
+        }
+      ]
+    }
+  }
+}

@@ -1,0 +1,63 @@
+{
+  "canvas": { "width": 800, "height": 800 },
+  "parts": [
+    { "id": "arm-l", "role": "body", "width": 12, "segments": [
+      { "c": "M", "x": 260, "y": 480 },
+      { "c": "L", "x": 160, "y": 385 },
+      { "c": "L", "x": 118, "y": 398 }
+    ] },
+    { "id": "arm-r", "role": "body", "width": 12, "segments": [
+      { "c": "M", "x": 540, "y": 480 },
+      { "c": "L", "x": 648, "y": 388 },
+      { "c": "L", "x": 690, "y": 402 }
+    ] },
+    { "id": "ball-bottom", "role": "body", "shape": { "type": "ellipse", "cx": 400, "cy": 610, "rx": 150, "ry": 128 } },
+    { "id": "ball-middle", "role": "body", "shape": { "type": "ellipse", "cx": 400, "cy": 428, "rx": 104, "ry": 100 } },
+    { "id": "head", "role": "body", "shape": { "type": "ellipse", "cx": 400, "cy": 278, "rx": 82, "ry": 82 } },
+    { "id": "hat-brim", "role": "body", "shape": { "type": "path", "segments": [
+      { "c": "M", "x": 296, "y": 206 },
+      { "c": "L", "x": 504, "y": 206 },
+      { "c": "L", "x": 504, "y": 228 },
+      { "c": "L", "x": 296, "y": 228 }
+    ] } },
+    { "id": "hat-top", "role": "body", "shape": { "type": "polygon", "points": [
+      { "x": 338, "y": 118 }, { "x": 462, "y": 118 }, { "x": 462, "y": 208 }, { "x": 338, "y": 208 }
+    ] } },
+    { "id": "hat-band", "role": "stripe", "width": 14, "segments": [
+      { "c": "M", "x": 340, "y": 192 },
+      { "c": "L", "x": 460, "y": 192 }
+    ] },
+    { "id": "scarf", "role": "soft", "shape": { "type": "path", "segments": [
+      { "c": "M", "x": 318, "y": 348 },
+      { "c": "Q", "cx": 400, "cy": 398, "x": 482, "y": 348 },
+      { "c": "Q", "cx": 490, "cy": 372, "x": 478, "y": 384 },
+      { "c": "Q", "cx": 400, "cy": 428, "x": 322, "y": 384 },
+      { "c": "Q", "cx": 312, "cy": 368, "x": 318, "y": 348 }
+    ] } },
+    { "id": "scarf-tail", "role": "soft", "shape": { "type": "path", "segments": [
+      { "c": "M", "x": 372, "y": 400 },
+      { "c": "Q", "cx": 360, "cy": 470, "x": 376, "y": 488 },
+      { "c": "L", "x": 418, "y": 482 },
+      { "c": "Q", "cx": 430, "cy": 448, "x": 420, "y": 398 }
+    ] } },
+    { "id": "scarf-line", "role": "line", "width": 5, "segments": [
+      { "c": "M", "x": 380, "y": 452 },
+      { "c": "Q", "cx": 396, "cy": 460, "x": 414, "y": 450 }
+    ] },
+    { "id": "eye-l", "role": "eye", "shape": { "type": "ellipse", "cx": 368, "cy": 254, "rx": 11, "ry": 11 } },
+    { "id": "eye-r", "role": "eye", "shape": { "type": "ellipse", "cx": 432, "cy": 254, "rx": 11, "ry": 11 } },
+    { "id": "highlight-l", "role": "highlight", "shape": { "type": "ellipse", "cx": 364, "cy": 250, "rx": 4, "ry": 4 } },
+    { "id": "highlight-r", "role": "highlight", "shape": { "type": "ellipse", "cx": 428, "cy": 250, "rx": 4, "ry": 4 } },
+    { "id": "nose", "role": "accent", "shape": { "type": "polygon", "points": [
+      { "x": 394, "y": 274 }, { "x": 446, "y": 288 }, { "x": 398, "y": 296 }
+    ] } },
+    { "id": "mouth", "role": "line", "width": 4, "segments": [
+      { "c": "M", "x": 384, "y": 314 },
+      { "c": "Q", "cx": 400, "cy": 326, "x": 416, "y": 314 }
+    ] },
+    { "id": "button-top", "role": "pupil", "shape": { "type": "ellipse", "cx": 400, "cy": 390, "rx": 13, "ry": 13 } },
+    { "id": "button-bottom", "role": "pupil", "shape": { "type": "ellipse", "cx": 400, "cy": 452, "rx": 13, "ry": 13 } },
+    { "id": "blush-l", "role": "blush", "shape": { "type": "ellipse", "cx": 344, "cy": 288, "rx": 13, "ry": 13 } },
+    { "id": "blush-r", "role": "blush", "shape": { "type": "ellipse", "cx": 456, "cy": 288, "rx": 13, "ry": 13 } }
+  ]
+}

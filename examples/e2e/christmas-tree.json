@@ -1,0 +1,46 @@
+{
+  "description": "一棵挂满装饰球的圣诞树",
+  "canvas": { "width": 800, "height": 800 },
+  "parts": [
+    { "id": "trunk", "role": "body", "shape": { "type": "polygon", "points": [
+      { "x": 372, "y": 702 }, { "x": 428, "y": 702 }, { "x": 420, "y": 560 }, { "x": 380, "y": 560 }
+    ] } },
+    { "id": "tier-bottom", "role": "body", "shape": { "type": "polygon", "points": [
+      { "x": 152, "y": 566 }, { "x": 648, "y": 566 }, { "x": 400, "y": 330 }
+    ] } },
+    { "id": "tier-middle", "role": "body", "shape": { "type": "polygon", "points": [
+      { "x": 222, "y": 442 }, { "x": 578, "y": 442 }, { "x": 400, "y": 240 }
+    ] } },
+    { "id": "tier-top", "role": "body", "shape": { "type": "polygon", "points": [
+      { "x": 284, "y": 332 }, { "x": 516, "y": 332 }, { "x": 400, "y": 132 }
+    ] } },
+    { "id": "star", "role": "accent", "shape": { "type": "polygon", "points": [
+      { "x": 400, "y": 52 }, { "x": 409, "y": 82 }, { "x": 438, "y": 84 },
+      { "x": 415, "y": 103 }, { "x": 424, "y": 132 }, { "x": 400, "y": 114 },
+      { "x": 376, "y": 132 }, { "x": 385, "y": 103 }, { "x": 362, "y": 84 }, { "x": 391, "y": 82 }
+    ] } },
+    { "id": "ornament-l1", "role": "accent", "shape": { "type": "ellipse", "cx": 330, "cy": 490, "rx": 18, "ry": 18 } },
+    { "id": "ornament-r1", "role": "accent", "shape": { "type": "ellipse", "cx": 470, "cy": 496, "rx": 18, "ry": 18 } },
+    { "id": "ornament-m", "role": "accent", "shape": { "type": "ellipse", "cx": 400, "cy": 420, "rx": 15, "ry": 15 } },
+    { "id": "ornament-l2", "role": "accent", "shape": { "type": "ellipse", "cx": 322, "cy": 380, "rx": 13, "ry": 13 } },
+    { "id": "ornament-r2", "role": "accent", "shape": { "type": "ellipse", "cx": 478, "cy": 376, "rx": 13, "ry": 13 } },
+    { "id": "garland", "role": "stripe", "width": 10, "segments": [
+      { "c": "M", "x": 268, "y": 500 },
+      { "c": "Q", "cx": 400, "cy": 548, "x": 532, "y": 500 }
+    ] },
+    { "id": "bark-line-1", "role": "line", "width": 5, "segments": [
+      { "c": "M", "x": 386, "y": 610 },
+      { "c": "L", "x": 414, "y": 610 }
+    ] },
+    { "id": "bark-line-2", "role": "line", "width": 5, "segments": [
+      { "c": "M", "x": 390, "y": 650 },
+      { "c": "L", "x": 410, "y": 650 }
+    ] },
+    { "id": "snow", "role": "soft", "shape": { "type": "path", "segments": [
+      { "c": "M", "x": 108, "y": 714 },
+      { "c": "Q", "cx": 400, "cy": 686, "x": 692, "y": 714 },
+      { "c": "L", "x": 692, "y": 756 },
+      { "c": "Q", "cx": 400, "cy": 726, "x": 108, "y": 756 }
+    ] } }
+  ]
+}

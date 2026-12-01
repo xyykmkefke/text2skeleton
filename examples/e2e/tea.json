@@ -1,0 +1,42 @@
+{
+  "description": "一杯冒着热气的茶",
+  "canvas": { "width": 800, "height": 800 },
+  "parts": [
+    { "id": "steam-l", "role": "whisker", "width": 6, "segments": [
+      { "c": "M", "x": 366, "y": 330 },
+      { "c": "Q", "cx": 354, "cy": 272, "x": 372, "y": 228 }
+    ] },
+    { "id": "steam-r", "role": "whisker", "width": 6, "segments": [
+      { "c": "M", "x": 434, "y": 330 },
+      { "c": "Q", "cx": 448, "cy": 268, "x": 432, "y": 226 }
+    ] },
+    { "id": "handle", "role": "body", "width": 24, "segments": [
+      { "c": "M", "x": 536, "y": 430 },
+      { "c": "Q", "cx": 662, "cy": 442, "x": 656, "y": 508 },
+      { "c": "Q", "cx": 650, "cy": 570, "x": 530, "y": 560 }
+    ] },
+    { "id": "cup", "role": "body", "shape": { "type": "path", "segments": [
+      { "c": "M", "x": 262, "y": 380 },
+      { "c": "L", "x": 300, "y": 660 },
+      { "c": "Q", "cx": 306, "cy": 692, "x": 340, "y": 692 },
+      { "c": "L", "x": 460, "y": 692 },
+      { "c": "Q", "cx": 494, "cy": 692, "x": 500, "y": 660 },
+      { "c": "L", "x": 538, "y": 380 }
+    ] } },
+    { "id": "tea-surface", "role": "soft", "shape": { "type": "ellipse", "cx": 400, "cy": 382, "rx": 138, "ry": 26 } },
+    { "id": "cup-shine", "role": "highlight", "shape": { "type": "ellipse", "cx": 332, "cy": 470, "rx": 16, "ry": 44 } },
+    { "id": "tea-tag-string", "role": "line", "width": 4, "segments": [
+      { "c": "M", "x": 400, "y": 408 },
+      { "c": "L", "x": 400, "y": 500 }
+    ] },
+    { "id": "tea-tag", "role": "accent", "shape": { "type": "polygon", "points": [
+      { "x": 372, "y": 500 }, { "x": 428, "y": 500 }, { "x": 428, "y": 556 }, { "x": 372, "y": 556 }
+    ] } },
+    { "id": "saucer", "role": "body", "shape": { "type": "path", "segments": [
+      { "c": "M", "x": 218, "y": 692 },
+      { "c": "L", "x": 582, "y": 692 },
+      { "c": "L", "x": 556, "y": 724 },
+      { "c": "Q", "cx": 400, "cy": 748, "x": 244, "y": 724 }
+    ] } }
+  ]
+}

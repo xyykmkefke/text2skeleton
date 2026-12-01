@@ -1,0 +1,20 @@
+{
+  "name": "text2skeleton",
+  "version": "0.1.0",
+  "description": "可验证文生图 · 语义层：LLM 结构化输出 → skeleton/1 骨架 JSON → genart buildPackage 出图 + 指纹",
+  "type": "module",
+  "main": "src/pipeline.js",
+  "bin": { "text2skeleton": "cli.mjs" },
+  "scripts": {
+    "test": "node --test \"test/*.test.mjs\"",
+    "t1": "node tools/t1-check.mjs"
+  },
+  "engines": { "node": ">=18" },
+  "license": "MIT",
+  "dependencies": {
+    "ajv": "^8.20.0"
+  },
+  "devDependencies": {
+    "@resvg/resvg-js": "^2.6.2"
+  }
+}

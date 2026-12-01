@@ -1,0 +1,53 @@
+{
+  "canvas": { "width": 800, "height": 800 },
+  "parts": [
+    { "id": "grass-l", "role": "whisker", "width": 6, "segments": [
+      { "c": "M", "x": 216, "y": 706 },
+      { "c": "Q", "cx": 206, "cy": 656, "x": 184, "y": 640 }
+    ] },
+    { "id": "grass-r", "role": "whisker", "width": 6, "segments": [
+      { "c": "M", "x": 588, "y": 708 },
+      { "c": "Q", "cx": 600, "cy": 658, "x": 622, "y": 646 }
+    ] },
+    { "id": "ground", "role": "soft", "shape": { "type": "path", "segments": [
+      { "c": "M", "x": 128, "y": 712 },
+      { "c": "Q", "cx": 400, "cy": 672, "x": 672, "y": 712 },
+      { "c": "L", "x": 672, "y": 764 },
+      { "c": "Q", "cx": 400, "cy": 728, "x": 128, "y": 764 }
+    ] } },
+    { "id": "stem", "role": "body", "shape": { "type": "path", "segments": [
+      { "c": "M", "x": 358, "y": 706 },
+      { "c": "L", "x": 358, "y": 486 },
+      { "c": "Q", "cx": 358, "cy": 446, "x": 400, "y": 446 },
+      { "c": "Q", "cx": 442, "cy": 446, "x": 442, "y": 486 },
+      { "c": "L", "x": 442, "y": 706 }
+    ] } },
+    { "id": "cap", "role": "body", "shape": { "type": "path", "segments": [
+      { "c": "M", "x": 186, "y": 470 },
+      { "c": "Q", "cx": 196, "cy": 278, "x": 400, "y": 258 },
+      { "c": "Q", "cx": 604, "cy": 278, "x": 614, "y": 470 },
+      { "c": "Q", "cx": 400, "cy": 532, "x": 186, "y": 470 }
+    ] } },
+    { "id": "cap-rim", "role": "stripe", "width": 14, "segments": [
+      { "c": "M", "x": 246, "y": 486 },
+      { "c": "Q", "cx": 400, "cy": 528, "x": 554, "y": 486 }
+    ] },
+    { "id": "spot-l", "role": "highlight", "shape": { "type": "ellipse", "cx": 312, "cy": 366, "rx": 26, "ry": 26 } },
+    { "id": "spot-m", "role": "highlight", "shape": { "type": "ellipse", "cx": 460, "cy": 330, "rx": 20, "ry": 20 } },
+    { "id": "spot-c", "role": "highlight", "shape": { "type": "ellipse", "cx": 392, "cy": 412, "rx": 15, "ry": 15 } },
+    { "id": "spot-r", "role": "highlight", "shape": { "type": "ellipse", "cx": 536, "cy": 394, "rx": 17, "ry": 17 } },
+    { "id": "spot-far-l", "role": "highlight", "shape": { "type": "ellipse", "cx": 246, "cy": 418, "rx": 14, "ry": 14 } },
+    { "id": "eye-l", "role": "eye", "shape": { "type": "ellipse", "cx": 378, "cy": 566, "rx": 14, "ry": 14 } },
+    { "id": "eye-r", "role": "eye", "shape": { "type": "ellipse", "cx": 424, "cy": 566, "rx": 14, "ry": 14 } },
+    { "id": "pupil-l", "role": "pupil", "shape": { "type": "ellipse", "cx": 378, "cy": 568, "rx": 7, "ry": 7 } },
+    { "id": "pupil-r", "role": "pupil", "shape": { "type": "ellipse", "cx": 424, "cy": 568, "rx": 7, "ry": 7 } },
+    { "id": "glint-l", "role": "highlight", "shape": { "type": "ellipse", "cx": 374, "cy": 560, "rx": 3, "ry": 3 } },
+    { "id": "glint-r", "role": "highlight", "shape": { "type": "ellipse", "cx": 420, "cy": 560, "rx": 3, "ry": 3 } },
+    { "id": "mouth", "role": "line", "width": 4, "segments": [
+      { "c": "M", "x": 384, "y": 606 },
+      { "c": "Q", "cx": 401, "cy": 620, "x": 418, "y": 606 }
+    ] },
+    { "id": "blush-l", "role": "blush", "shape": { "type": "ellipse", "cx": 350, "cy": 598, "rx": 12, "ry": 12 } },
+    { "id": "blush-r", "role": "blush", "shape": { "type": "ellipse", "cx": 452, "cy": 598, "rx": 12, "ry": 12 } }
+  ]
+}

@@ -1,0 +1,41 @@
+{
+  "description": "一只长耳朵的兔子",
+  "canvas": { "width": 800, "height": 800 },
+  "parts": [
+    { "id": "ear-l", "role": "body", "shape": { "type": "ellipse", "cx": 330, "cy": 178, "rx": 38, "ry": 108 } },
+    { "id": "ear-r", "role": "body", "shape": { "type": "ellipse", "cx": 470, "cy": 178, "rx": 38, "ry": 108 } },
+    { "id": "ear-l-inner", "role": "accent", "shape": { "type": "ellipse", "cx": 330, "cy": 190, "rx": 19, "ry": 68 } },
+    { "id": "ear-r-inner", "role": "accent", "shape": { "type": "ellipse", "cx": 470, "cy": 190, "rx": 19, "ry": 68 } },
+    { "id": "head", "role": "body", "shape": { "type": "ellipse", "cx": 400, "cy": 352, "rx": 128, "ry": 118 } },
+    { "id": "body", "role": "body", "shape": { "type": "ellipse", "cx": 400, "cy": 596, "rx": 148, "ry": 134 } },
+    { "id": "belly", "role": "soft", "shape": { "type": "ellipse", "cx": 400, "cy": 618, "rx": 84, "ry": 88 } },
+    { "id": "paw-l", "role": "soft", "shape": { "type": "ellipse", "cx": 342, "cy": 696, "rx": 44, "ry": 24 } },
+    { "id": "paw-r", "role": "soft", "shape": { "type": "ellipse", "cx": 458, "cy": 696, "rx": 44, "ry": 24 } },
+    { "id": "eye-l", "role": "eye", "shape": { "type": "ellipse", "cx": 354, "cy": 342, "rx": 12, "ry": 12 } },
+    { "id": "eye-r", "role": "eye", "shape": { "type": "ellipse", "cx": 446, "cy": 342, "rx": 12, "ry": 12 } },
+    { "id": "pupil-l", "role": "pupil", "shape": { "type": "ellipse", "cx": 356, "cy": 344, "rx": 6, "ry": 6 } },
+    { "id": "pupil-r", "role": "pupil", "shape": { "type": "ellipse", "cx": 448, "cy": 344, "rx": 6, "ry": 6 } },
+    { "id": "nose", "role": "accent", "shape": { "type": "polygon", "points": [
+      { "x": 388, "y": 374 }, { "x": 412, "y": 374 }, { "x": 400, "y": 388 }
+    ] } },
+    { "id": "mouth-philtrum", "role": "line", "width": 4, "segments": [
+      { "c": "M", "x": 400, "y": 388 },
+      { "c": "L", "x": 400, "y": 402 }
+    ] },
+    { "id": "mouth-omega", "role": "line", "width": 4, "segments": [
+      { "c": "M", "x": 378, "y": 408 },
+      { "c": "Q", "cx": 389, "cy": 420, "x": 400, "y": 402 },
+      { "c": "Q", "cx": 411, "cy": 420, "x": 422, "y": 408 }
+    ] },
+    { "id": "whisker-l", "role": "whisker", "width": 4, "segments": [
+      { "c": "M", "x": 320, "y": 390 },
+      { "c": "L", "x": 246, "y": 382 }
+    ] },
+    { "id": "whisker-r", "role": "whisker", "width": 4, "segments": [
+      { "c": "M", "x": 480, "y": 390 },
+      { "c": "L", "x": 554, "y": 382 }
+    ] },
+    { "id": "blush-l", "role": "blush", "shape": { "type": "ellipse", "cx": 326, "cy": 392, "rx": 12, "ry": 12 } },
+    { "id": "blush-r", "role": "blush", "shape": { "type": "ellipse", "cx": 474, "cy": 392, "rx": 12, "ry": 12 } }
+  ]
+}

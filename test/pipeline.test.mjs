@@ -1,0 +1,188 @@
+/**
+ * text2skeleton 测试（T2 语义 MVP）。
+ * 覆盖：JSON 提取、schema 预验、genart 深校验对齐、重试循环（scripted provider）、
+ * mock provider 全链路、指纹确定性。
+ */
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { join, dirname } from "node:path";
+import { fileURLToPath } from "node:url";
+import { extractJSON, schemaErrors, deepValidate, textToSkeleton, RETRY_TEMPERATURES } from "../src/pipeline.js";
+import { createProvider } from "../src/llm.js";
+import { verifyPackage } from "../src/genart.js";
+
+const HERE = dirname(fileURLToPath(import.meta.url));
+const ROOT = join(HERE, "..");
+const snowman = () => JSON.parse(readFileSync(join(ROOT, "fixtures", "snowman.json"), "utf8"));
+
+// ————— extractJSON —————
+
+test("extractJSON: 裸 JSON", () => {
+  const r = extractJSON('{"a":1}');
+  assert.equal(r.ok, true);
+  assert.deepEqual(r.value, { a: 1 });
+});
+
+test("extractJSON: markdown 栅栏", () => {
+  const r = extractJSON('这是骨架：\n```json\n{"a":1}\n```\n希望有帮助');
+  assert.equal(r.ok, true);
+  assert.deepEqual(r.value, { a: 1 });
+});
+
+test("extractJSON: 前后夹杂解释文字", () => {
+  const r = extractJSON('好的，输出如下 {"a":{"b":2}} 以上');
+  assert.equal(r.ok, true);
+  assert.deepEqual(r.value, { a: { b: 2 } });
+});
+
+test("extractJSON: 无 JSON / 语法错误", () => {
+  assert.equal(extractJSON("抱歉我不会").ok, false);
+  assert.equal(extractJSON('{"a":1,,}').ok, false);
+  assert.equal(extractJSON("").ok, false);
+});
+
+// ————— schemaErrors（ajv 预验） —————
+
+test("schema: 合法雪人通过", () => {
+  assert.equal(schemaErrors(snowman()), null);
+});
+
+test("schema: 未知字段拒绝", () => {
+  const bad = snowman();
+  bad.style = { palette: "aubade" };
+  const errs = schemaErrors(bad);
+  assert.ok(errs && errs.some((e) => e.includes("style")));
+});
+
+test("schema: stroke 槽位用于 fill 部件被拒", () => {
+  const bad = snowman();
+  delete bad.parts[0];
+  bad.parts.unshift({ id: "bad", role: "stripe", shape: { type: "ellipse", cx: 100, cy: 100, rx: 10, ry: 10 } });
+  const errs = schemaErrors(bad);
+  assert.ok(errs && errs.length > 0);
+});
+
+test("schema: path 少于 2 段被拒", () => {
+  const bad = snowman();
+  bad.parts[0].segments = [{ c: "M", x: 1, y: 1 }];
+  assert.ok(schemaErrors(bad) !== null);
+});
+
+test("schema: width 越界被拒", () => {
+  const bad = snowman();
+  bad.parts[0].width = 200;
+  assert.ok(schemaErrors(bad) !== null);
+});
+
+test("schema: canvas 尺寸越界被拒", () => {
+  const bad = snowman();
+  bad.canvas.width = 8192;
+  assert.ok(schemaErrors(bad) !== null);
+});
+
+// ————— deepValidate（genart 深校验，与 genart-runtime 单一真源对齐） —————
+
+test("deepValidate: 合法骨架返回清洗副本", () => {
+  const clean = deepValidate(snowman());
+  assert.equal(clean.canvas.width, 800);
+  assert.ok(clean.parts.length > 0);
+});
+
+test("deepValidate: 坐标出界抛错（schema 验不出、深校验兜底）", () => {
+  const bad = snowman();
+  const idx = bad.parts.findIndex((p) => p.shape?.type === "ellipse"); // ball-bottom
+  bad.parts[idx].shape.cx = 900; // 800×800 画布外
+  assert.equal(schemaErrors(bad), null); // ajv 不知道画布尺寸语义
+  assert.throws(() => deepValidate(bad), /超出画布/);
+});
+
+// ————— 重试循环（scripted provider） —————
+
+test("pipeline: 一次成功", async () => {
+  const provider = createProvider({ kind: "scripted", responses: [JSON.stringify(snowman())] });
+  const r = await textToSkeleton({ text: "画一个雪人", provider, seed: 42 });
+  assert.equal(r.ok, true);
+  assert.equal(r.rounds, 1);
+  assert.ok(r.fingerprint.startsWith("sha256:"));
+  assert.equal(verifyPackage(r.pack).ok, true);
+});
+
+test("pipeline: 第 1 轮坏输出 → 第 2 轮修正成功", async () => {
+  const provider = createProvider({
+    kind: "scripted",
+    responses: ["抱歉，我不会输出 JSON", JSON.stringify(snowman())],
+  });
+  const r = await textToSkeleton({ text: "画一个雪人", provider, seed: 42 });
+  assert.equal(r.ok, true);
+  assert.equal(r.rounds, 2);
+  assert.equal(r.attempts[0].ok, false);
+  assert.match(r.attempts[0].errors[0], /JSON/);
+  assert.equal(r.attempts[1].ok, true);
+});
+
+test("pipeline: 深校验失败回喂 → 下一轮修正", async () => {
+  const bad = snowman();
+  bad.parts.find((p) => p.shape?.type === "ellipse").shape.cx = 5000; // 出界
+  const provider = createProvider({
+    kind: "scripted",
+    responses: [JSON.stringify(bad), JSON.stringify(snowman())],
+  });
+  const r = await textToSkeleton({ text: "画一个雪人", provider, seed: 42 });
+  assert.equal(r.ok, true);
+  assert.equal(r.rounds, 2);
+  assert.match(r.attempts[0].errors.join(";"), /超出画布/);
+});
+
+test("pipeline: 3 轮全失败 → ok:false, 温度收紧", async () => {
+  const provider = createProvider({
+    kind: "scripted",
+    responses: ["垃圾输出1", "垃圾输出2", "垃圾输出3"],
+  });
+  const r = await textToSkeleton({ text: "画一个雪人", provider, seed: 42 });
+  assert.equal(r.ok, false);
+  assert.equal(r.attempts.length, 3);
+  assert.deepEqual(r.attempts.map((a) => a.temperature), RETRY_TEMPERATURES);
+});
+
+test("pipeline: maxRounds=1 限制轮数", async () => {
+  const provider = createProvider({ kind: "scripted", responses: ["坏"] });
+  const r = await textToSkeleton({ text: "画一个雪人", provider, seed: 42, maxRounds: 1 });
+  assert.equal(r.ok, false);
+  assert.equal(r.attempts.length, 1);
+});
+
+// ————— mock provider 全链路 + 指纹确定性 —————
+
+test("mock provider: 雪人关键词命中", async () => {
+  const provider = createProvider({ kind: "mock" });
+  const r = await textToSkeleton({ text: "戴帽子笑眯眯的雪人", provider, seed: 7 });
+  assert.equal(r.ok, true);
+  const ids = r.skeleton.parts.map((p) => p.id);
+  assert.ok(ids.includes("hat-brim"));
+});
+
+test("mock provider: 猫关键词命中（跨仓库样例）", async () => {
+  const provider = createProvider({ kind: "mock" });
+  const r = await textToSkeleton({ text: "画一只坐着的橘猫", provider, seed: 7 });
+  assert.equal(r.ok, true);
+  assert.ok(r.skeleton.parts.some((p) => p.id === "whisker-l1"));
+});
+
+test("指纹确定性: 同骨架同 seed 一致, 异 seed 不同", async () => {
+  const provider = createProvider({ kind: "mock" });
+  const a = await textToSkeleton({ text: "雪人", provider, seed: 100 });
+  const b = await textToSkeleton({ text: "雪人", provider, seed: 100 });
+  const c = await textToSkeleton({ text: "雪人", provider, seed: 101 });
+  assert.equal(a.fingerprint, b.fingerprint);
+  assert.notEqual(a.fingerprint, c.fingerprint);
+});
+
+test("CLI 级验证: buildPackage 产物结构完整", async () => {
+  const provider = createProvider({ kind: "mock" });
+  const r = await textToSkeleton({ text: "火箭升空", provider, seed: 314, palette: "aubade" });
+  assert.equal(r.ok, true);
+  assert.equal(r.pack.algorithm.id, "skeleton-flat");
+  assert.equal(r.pack.params.palette, "aubade");
+  assert.ok(r.svg.includes("<svg"));
+});

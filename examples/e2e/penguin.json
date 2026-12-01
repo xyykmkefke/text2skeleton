@@ -1,0 +1,35 @@
+{
+  "description": "一只圆滚滚的企鹅",
+  "canvas": { "width": 800, "height": 800 },
+  "parts": [
+    { "id": "foot-l", "role": "accent", "shape": { "type": "polygon", "points": [
+      { "x": 328, "y": 702 }, { "x": 344, "y": 640 }, { "x": 374, "y": 640 }, { "x": 390, "y": 702 }
+    ] } },
+    { "id": "foot-r", "role": "accent", "shape": { "type": "polygon", "points": [
+      { "x": 410, "y": 702 }, { "x": 426, "y": 640 }, { "x": 456, "y": 640 }, { "x": 472, "y": 702 }
+    ] } },
+    { "id": "wing-l", "role": "body", "shape": { "type": "polygon", "points": [
+      { "x": 268, "y": 412 }, { "x": 152, "y": 545 }, { "x": 280, "y": 572 }
+    ] } },
+    { "id": "wing-r", "role": "body", "shape": { "type": "polygon", "points": [
+      { "x": 532, "y": 412 }, { "x": 648, "y": 545 }, { "x": 520, "y": 572 }
+    ] } },
+    { "id": "body", "role": "body", "shape": { "type": "ellipse", "cx": 400, "cy": 470, "rx": 168, "ry": 188 } },
+    { "id": "belly", "role": "soft", "shape": { "type": "ellipse", "cx": 400, "cy": 505, "rx": 110, "ry": 148 } },
+    { "id": "scarf", "role": "stripe", "width": 20, "segments": [
+      { "c": "M", "x": 322, "y": 430 },
+      { "c": "Q", "cx": 400, "cy": 472, "x": 478, "y": 430 }
+    ] },
+    { "id": "eye-l", "role": "eye", "shape": { "type": "ellipse", "cx": 350, "cy": 330, "rx": 14, "ry": 14 } },
+    { "id": "eye-r", "role": "eye", "shape": { "type": "ellipse", "cx": 450, "cy": 330, "rx": 14, "ry": 14 } },
+    { "id": "pupil-l", "role": "pupil", "shape": { "type": "ellipse", "cx": 352, "cy": 332, "rx": 7, "ry": 7 } },
+    { "id": "pupil-r", "role": "pupil", "shape": { "type": "ellipse", "cx": 452, "cy": 332, "rx": 7, "ry": 7 } },
+    { "id": "glint-l", "role": "highlight", "shape": { "type": "ellipse", "cx": 348, "cy": 326, "rx": 3, "ry": 3 } },
+    { "id": "glint-r", "role": "highlight", "shape": { "type": "ellipse", "cx": 448, "cy": 326, "rx": 3, "ry": 3 } },
+    { "id": "beak", "role": "accent", "shape": { "type": "polygon", "points": [
+      { "x": 380, "y": 354 }, { "x": 420, "y": 354 }, { "x": 400, "y": 394 }
+    ] } },
+    { "id": "blush-l", "role": "blush", "shape": { "type": "ellipse", "cx": 318, "cy": 378, "rx": 15, "ry": 15 } },
+    { "id": "blush-r", "role": "blush", "shape": { "type": "ellipse", "cx": 482, "cy": 378, "rx": 15, "ry": 15 } }
+  ]
+}
