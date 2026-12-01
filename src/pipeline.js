@@ -12,8 +12,9 @@ import { readFileSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { buildSystemPrompt, buildRetryMessage, PROMPT_VERSION } from "./prompt.js";
+import { planSubjects, buildPlanSystemPrompt, PLAN_PROMPT_VERSION, MAX_SUBJECTS } from "./plan.js";
 import { validateSkeleton, SKELETON_SCHEMA_VERSION } from "./genart.js";
-import { buildPackage, generateIR, renderSVG } from "./genart.js";
+import { buildPackage, generateIR, renderSVG, generateComboIR } from "./genart.js";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const schemaJSON = JSON.parse(readFileSync(join(HERE, "schema.json"), "utf8"));
@@ -135,4 +136,112 @@ export async function textToSkeleton({
     };
   }
   return { ok: false, attempts, meta: { prompt: PROMPT_VERSION, schema: SKELETON_SCHEMA_VERSION } };
+}
+
+/**
+ * 文本 → 多主体骨架 → combo 作品包（多主体 = 编排层 N 次单主体调用）。
+ *
+ * 流程：planSubjects（规划主体数与排布）→ 逐主体 textToSkeleton（各自全套校验+重试）
+ *   → buildPackage(algorithm="skeleton-combo") → 作品包 + 指纹 + SVG。
+ * 单主体时（subjects.length===1）退化为普通 textToSkeleton，不产生 combo 包。
+ *
+ * @returns 单主体 { ok:true, mode:"single", skeleton, pack, fingerprint, svg, rounds, attempts, meta }
+ *          多主体 { ok:true, mode:"combo", skeletons, layout, subjects, pack, fingerprint, svg, perSubject, meta }
+ *          规划失败 { ok:false, stage:"plan", attempts }
+ *          某主体失败 { ok:false, stage:"semantic", failedSubject, perSubject, meta }
+ */
+export async function textToSkeletons({
+  text,
+  provider,
+  seed = 42,
+  palette = "dorian",
+  layout,
+  width = 800,
+  height = 800,
+  maxRounds = RETRY_TEMPERATURES.length,
+} = {}) {
+  if (!text || typeof text !== "string") throw new Error("text 必须是非空字符串");
+  if (!provider) throw new Error("必须提供 provider（createProvider 的产物）");
+
+  const plan = await planSubjects({ text, provider });
+  if (!plan.ok) {
+    return { ok: false, stage: "plan", attempts: plan.attempts, meta: { plan: PLAN_PROMPT_VERSION } };
+  }
+
+  const perSubject = [];
+  const skeletons = [];
+  let firstResult = null;
+  for (let i = 0; i < plan.subjects.length; i++) {
+    const r = await textToSkeleton({ text: plan.subjects[i], provider, seed, palette, width, height, maxRounds });
+    perSubject.push({ index: i, subject: plan.subjects[i], ok: r.ok, rounds: r.ok ? r.rounds : undefined, attempts: r.attempts ?? [] });
+    if (!r.ok) {
+      return {
+        ok: false,
+        stage: "semantic",
+        failedSubject: i,
+        perSubject,
+        meta: { plan: PLAN_PROMPT_VERSION, prompt: PROMPT_VERSION, schema: SKELETON_SCHEMA_VERSION },
+      };
+    }
+    skeletons.push(r.skeleton);
+    if (i === 0) firstResult = r;
+  }
+
+  if (skeletons.length === 1) {
+    // 单主体：直接复用第 0 个主体的结果（skeleton-flat 路径，不产生 combo 包）
+    return {
+      ok: true,
+      mode: "single",
+      skeleton: firstResult.skeleton,
+      pack: firstResult.pack,
+      fingerprint: firstResult.fingerprint,
+      svg: firstResult.svg,
+      rounds: firstResult.rounds,
+      attempts: firstResult.attempts,
+      subjects: plan.subjects,
+      meta: { ...firstResult.meta, plan: PLAN_PROMPT_VERSION, planRounds: plan.rounds },
+    };
+  }
+
+  const cleanLayout = layout ?? plan.layout ?? "row";
+  let pack;
+  try {
+    pack = buildPackage({
+      seed,
+      algorithm: "skeleton-combo",
+      params: { skeletons, palette, layout: cleanLayout },
+      render: { target: "svg", width, height },
+    });
+  } catch (e) {
+    return {
+      ok: false,
+      stage: "semantic",
+      failedSubject: -1,
+      perSubject,
+      meta: { plan: PLAN_PROMPT_VERSION, prompt: PROMPT_VERSION, schema: SKELETON_SCHEMA_VERSION, comboError: e.message },
+    };
+  }
+  const ir = generateComboIR(pack, pack.render);
+  const svg = renderSVG(ir, pack.render);
+  return {
+    ok: true,
+    mode: "combo",
+    skeletons,
+    layout: cleanLayout,
+    subjects: plan.subjects,
+    pack,
+    fingerprint: pack.fingerprint,
+    svg,
+    perSubject,
+    meta: {
+      plan: PLAN_PROMPT_VERSION,
+      planRounds: plan.rounds,
+      prompt: PROMPT_VERSION,
+      schema: SKELETON_SCHEMA_VERSION,
+      palette,
+      seed,
+      width,
+      height,
+    },
+  };
 }

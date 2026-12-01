@@ -14,7 +14,7 @@ import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Resvg } from "@resvg/resvg-js";
 import { createProvider } from "./src/llm.js";
-import { textToSkeleton } from "./src/pipeline.js";
+import { textToSkeleton, textToSkeletons } from "./src/pipeline.js";
 import { SKELETON_SCHEMA_VERSION } from "./src/genart.js";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -28,6 +28,8 @@ function parseArgs(argv) {
     else if (a === "--out") args.out = argv[++i];
     else if (a === "--provider") args.provider = argv[++i];
     else if (a === "--max-rounds") args.maxRounds = Number(argv[++i]);
+    else if (a === "--combo") args.combo = true;
+    else if (a === "--layout") args.layout = argv[++i];
     else if (a === "--no-png") args.noPng = true;
     else if (a === "--help" || a === "-h") args.help = true;
     else args.positional.push(a);
@@ -44,6 +46,8 @@ if (args.help || args.positional.length === 0) {
   --out <dir>         输出目录（默认 output/runs）
   --provider <kind>   mock|openai（默认 mock，或 env T2S_PROVIDER）
   --max-rounds <n>    LLM 重试上限（默认 3）
+  --combo             多主体模式：规划器拆主体（1–4 个）→ 骨架数组 → skeleton-combo 并排渲染
+  --layout <dir>      combo 排布 row|column（缺省由规划器决定）
   --no-png            只出 SVG，不出 PNG`);
   process.exit(args.help ? 0 : 1);
 }
@@ -57,12 +61,27 @@ const provider = createProvider(args.provider ? { kind: args.provider } : {});
 console.log(`[text2skeleton] schema=${SKELETON_SCHEMA_VERSION} provider=${provider.kind} seed=${seed} palette=${palette}`);
 console.log(`[text2skeleton] 描述: ${text}`);
 
-const result = await textToSkeleton({ text, provider, seed, palette, maxRounds: args.maxRounds });
+const result = await (args.combo
+  ? textToSkeletons({ text, provider, seed, palette, layout: args.layout, maxRounds: args.maxRounds })
+  : textToSkeleton({ text, provider, seed, palette, maxRounds: args.maxRounds }));
 
 if (!result.ok) {
-  console.error(`[text2skeleton] ${result.attempts.length} 轮后仍未通过校验：`);
-  for (const a of result.attempts) {
-    console.error(`  第 ${a.round + 1} 轮 (t=${a.temperature}): ${a.errors.slice(0, 4).join(" | ")}`);
+  if (result.stage === "plan") {
+    console.error(`[text2skeleton] 主体规划 ${result.attempts?.length ?? 0} 轮后仍未通过校验：`);
+    for (const a of result.attempts ?? []) {
+      console.error(`  第 ${a.round + 1} 轮: ${(a.errors ?? []).slice(0, 4).join(" | ")}`);
+    }
+  } else if (result.stage === "semantic" && result.perSubject) {
+    console.error(`[text2skeleton] 主体 ${result.failedSubject}（"${result.perSubject[result.failedSubject]?.subject}"）未通过校验：`);
+    const bad = result.perSubject[result.failedSubject];
+    for (const a of bad?.attempts ?? []) {
+      console.error(`  第 ${a.round + 1} 轮 (t=${a.temperature}): ${(a.errors ?? []).slice(0, 4).join(" | ")}`);
+    }
+  } else {
+    console.error(`[text2skeleton] ${result.attempts.length} 轮后仍未通过校验：`);
+    for (const a of result.attempts) {
+      console.error(`  第 ${a.round + 1} 轮 (t=${a.temperature}): ${a.errors.slice(0, 4).join(" | ")}`);
+    }
   }
   process.exit(2);
 }
@@ -70,7 +89,11 @@ if (!result.ok) {
 const slug = `t2s-${Date.now()}-${seed}`;
 const runDir = join(outDir, slug);
 mkdirSync(runDir, { recursive: true });
-writeFileSync(join(runDir, "skeleton.json"), JSON.stringify(result.skeleton, null, 2));
+if (result.mode === "combo") {
+  writeFileSync(join(runDir, "skeletons.json"), JSON.stringify({ layout: result.layout, subjects: result.subjects, skeletons: result.skeletons }, null, 2));
+} else {
+  writeFileSync(join(runDir, "skeleton.json"), JSON.stringify(result.skeleton, null, 2));
+}
 writeFileSync(join(runDir, "art.json"), JSON.stringify(result.pack, null, 2));
 writeFileSync(join(runDir, "render.svg"), result.svg);
 if (!args.noPng) {
@@ -82,7 +105,12 @@ writeFileSync(
   JSON.stringify({ text, ok: true, rounds: result.rounds, attempts: result.attempts, ...result.meta }, null, 2)
 );
 
-console.log(`[text2skeleton] ✓ ${result.rounds} 轮通过校验`);
+console.log(`[text2skeleton] ✓ ${result.rounds} 轮通过校验（mode=${result.mode ?? "single"}）`);
+if (result.mode === "combo") {
+  console.log(`[text2skeleton] 主体 ${result.skeletons.length} 个，layout=${result.layout}: ${result.subjects.join(" / ")}`);
+  console.log(`[text2skeleton] 各主体部件数: ${result.skeletons.map((s) => s.parts.length).join(" / ")}`);
+} else {
+  console.log(`[text2skeleton] 部件数: ${result.skeleton.parts.length}`);
+}
 console.log(`[text2skeleton] 指纹: ${result.fingerprint}`);
-console.log(`[text2skeleton] 部件数: ${result.skeleton.parts.length}`);
 console.log(`[text2skeleton] 产物: ${runDir}`);

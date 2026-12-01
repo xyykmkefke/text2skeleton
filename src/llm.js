@@ -104,6 +104,12 @@ export function createProvider(options = {}) {
     return {
       kind,
       async chat(messages) {
+        // 多主体规划调用（system 含规划器标记）：mock 永远拆成单主体——确定性，不虚构
+        const sys = messages.find((m) => m.role === "system")?.content ?? "";
+        if (sys.includes("多主体绘画规划器")) {
+          const text = messages.find((m) => m.role === "user")?.content ?? "";
+          return JSON.stringify({ layout: "row", subjects: [text.slice(0, 80)] });
+        }
         // 重试轮（最后一条 user 含「错误」）：换一个保证合法的输出
         const last = messages[messages.length - 1]?.content ?? "";
         if (typeof last === "string" && last.includes("错误")) {
