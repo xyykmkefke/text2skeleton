@@ -8,9 +8,20 @@ jobs:
   test:
     runs-on: ubuntu-latest
     steps:
+      # 语义层测试依赖兄弟仓库 genart-runtime（相对路径 ../genart-runtime 导入）
       - uses: actions/checkout@v4
+        with:
+          path: text2skeleton
+      - uses: actions/checkout@v4
+        with:
+          repository: xyykmkefke/genart-runtime
+          path: genart-runtime
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - run: npm install
-      - run: npm test
+      - name: Install deps
+        run: npm install
+        working-directory: text2skeleton
+      - name: Run tests
+        run: npm test
+        working-directory: text2skeleton
