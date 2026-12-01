@@ -10,7 +10,7 @@
  * render.svg / render.png（图）、report.json（轮数与过程）。
  */
 import { mkdirSync, writeFileSync } from "node:fs";
-import { join, dirname } from "node:path";
+import { join, dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Resvg } from "@resvg/resvg-js";
 import { createProvider } from "./src/llm.js";
@@ -55,7 +55,7 @@ if (args.help || args.positional.length === 0) {
 const text = args.positional.join(" ");
 const seed = Number.isInteger(args.seed) && args.seed >= 0 ? args.seed : 42;
 const palette = args.palette ?? "dorian";
-const outDir = join(HERE, args.out ?? "output", "runs");
+const outDir = args.out ? resolve(args.out, "runs") : join(HERE, "output", "runs");
 const provider = createProvider(args.provider ? { kind: args.provider } : {});
 
 console.log(`[text2skeleton] schema=${SKELETON_SCHEMA_VERSION} provider=${provider.kind} seed=${seed} palette=${palette}`);

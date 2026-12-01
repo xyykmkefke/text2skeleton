@@ -30,8 +30,9 @@ const MOCK_KEYWORDS = [
  * OpenAI 兼容 chat 调用：先发非流式请求；若网关报错指向「仅支持流式」
  * （如 Genie BaaS 的 request_stream_required），自动降级为 SSE 累积。
  * headers 允许调用方补充自定义头（某些网关需要额外鉴权头）。
+ * 默认 180s 超时（真实端点 TTFT 可达 28s，防端点挂起时闭环卡死）。
  */
-export async function chatCompletion({ baseURL, apiKey, model, headers = {}, payload, label = "LLM" }) {
+export async function chatCompletion({ baseURL, apiKey, model, headers = {}, payload, label = "LLM", timeoutMs = 180_000 }) {
   const url = `${baseURL.replace(/\/$/, "")}/chat/completions`;
   // apiKey 缺省时不发 Authorization（某些网关用自定义头鉴权，Bearer 会被误判为会话令牌）
   const baseHeaders = {
@@ -42,6 +43,7 @@ export async function chatCompletion({ baseURL, apiKey, model, headers = {}, pay
   const post = (stream) =>
     fetch(url, {
       method: "POST",
+      signal: AbortSignal.timeout(timeoutMs),
       headers: stream ? { ...baseHeaders, accept: "text/event-stream" } : baseHeaders,
       body: JSON.stringify({ ...payload, ...(stream ? { stream: true } : {}) }),
     });
