@@ -26,6 +26,67 @@ const MOCK_KEYWORDS = [
   { re: /猫|喵/, name: "cat", dir: join(ROOT, "..", "genart-runtime", "examples", "skeletons") },
 ];
 
+/**
+ * OpenAI 兼容 chat 调用：先发非流式请求；若网关报错指向「仅支持流式」
+ * （如 Genie BaaS 的 request_stream_required），自动降级为 SSE 累积。
+ * headers 允许调用方补充自定义头（某些网关需要额外鉴权头）。
+ */
+export async function chatCompletion({ baseURL, apiKey, model, headers = {}, payload, label = "LLM" }) {
+  const url = `${baseURL.replace(/\/$/, "")}/chat/completions`;
+  // apiKey 缺省时不发 Authorization（某些网关用自定义头鉴权，Bearer 会被误判为会话令牌）
+  const baseHeaders = {
+    "content-type": "application/json",
+    ...(apiKey ? { authorization: `Bearer ${apiKey}` } : {}),
+    ...headers,
+  };
+  const post = (stream) =>
+    fetch(url, {
+      method: "POST",
+      headers: stream ? { ...baseHeaders, accept: "text/event-stream" } : baseHeaders,
+      body: JSON.stringify({ ...payload, ...(stream ? { stream: true } : {}) }),
+    });
+  let res = await post(false);
+  if (!res.ok) {
+    const errText = await res.text();
+    // 有些 OpenAI 兼容网关仅支持流式（报错可能是 stream 字样，也可能笼统 400）——自动降级重试
+    if (/stream/i.test(errText) || res.status === 400) {
+      res = await post(true);
+      if (!res.ok) throw new Error(`${label} HTTP ${res.status}: ${(await res.text()).slice(0, 300)}`);
+      return await readSSEContent(res);
+    }
+    throw new Error(`${label} HTTP ${res.status}: ${errText.slice(0, 300)}`);
+  }
+  const data = await res.json();
+  return data.choices?.[0]?.message?.content ?? "";
+}
+
+/** 解析 OpenAI 兼容 SSE 流，累积 delta.content。 */
+async function readSSEContent(res) {
+  const decoder = new TextDecoder();
+  let buffer = "";
+  let content = "";
+  for await (const chunk of res.body) {
+    buffer += decoder.decode(chunk, { stream: true });
+    let idx;
+    while ((idx = buffer.indexOf("\n\n")) !== -1) {
+      const frame = buffer.slice(0, idx);
+      buffer = buffer.slice(idx + 2);
+      for (const line of frame.split("\n")) {
+        if (!line.startsWith("data:")) continue;
+        const data = line.slice(5).trim();
+        if (data === "[DONE]") return content;
+        try {
+          const parsed = JSON.parse(data);
+          content += parsed.choices?.[0]?.delta?.content ?? "";
+        } catch {
+          /* 跳过非 JSON 帧 */
+        }
+      }
+    }
+  }
+  return content;
+}
+
 export function createProvider(options = {}) {
   const kind = options.kind ?? process.env.T2S_PROVIDER ?? "mock";
   if (kind === "scripted") {
@@ -60,27 +121,20 @@ export function createProvider(options = {}) {
     const baseURL = options.baseURL ?? process.env.T2S_BASE_URL;
     const apiKey = options.apiKey ?? process.env.T2S_API_KEY;
     const model = options.model ?? process.env.T2S_MODEL;
-    if (!baseURL || !apiKey || !model) {
-      throw new Error("openai provider 需要 T2S_BASE_URL / T2S_API_KEY / T2S_MODEL（或构造参数 baseURL/apiKey/model）");
+    const headers = options.headers ?? (process.env.T2S_HEADERS ? JSON.parse(process.env.T2S_HEADERS) : {});
+    if (!baseURL || !model || (!apiKey && !Object.keys(headers).length)) {
+      throw new Error("openai provider 需要 T2S_BASE_URL / T2S_API_KEY / T2S_MODEL（或构造参数 baseURL/apiKey/model；网关用自定义头鉴权时可免 apiKey）");
     }
     return {
       kind,
       async chat(messages, { temperature } = {}) {
-        const res = await fetch(`${baseURL.replace(/\/$/, "")}/chat/completions`, {
-          method: "POST",
-          headers: { "content-type": "application/json", authorization: `Bearer ${apiKey}` },
-          body: JSON.stringify({
-            model,
-            messages,
-            temperature,
-            response_format: { type: "json_object" },
-          }),
+        return chatCompletion({
+          baseURL,
+          apiKey,
+          model,
+          headers,
+          payload: { model, messages, temperature, response_format: { type: "json_object" } },
         });
-        if (!res.ok) {
-          throw new Error(`LLM HTTP ${res.status}: ${(await res.text()).slice(0, 300)}`);
-        }
-        const data = await res.json();
-        return data.choices?.[0]?.message?.content ?? "";
       },
     };
   }
