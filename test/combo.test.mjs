@@ -134,6 +134,11 @@ test("textToSkeletons: 某主体连续失败 → stage=semantic + failedSubject 
   assert.equal(r.perSubject[1].ok, false);
 });
 
+test("textToSkeletons: 纯空白输入与单主体路径同口径拒绝", async () => {
+  const provider = createProvider({ kind: "mock" });
+  await assert.rejects(() => textToSkeletons({ text: "   ", provider, seed: 42 }), /text 必须是非空字符串/);
+});
+
 test("textToSkeletons: 规划器耗尽 → stage=plan", async () => {
   const provider = createProvider({ kind: "scripted", responses: ["不会", "还是不会"] });
   const r = await textToSkeletons({ text: "画只猫", provider });

@@ -58,7 +58,7 @@ export function planErrors(value) {
  * @returns {ok:true, layout, subjects, rounds, attempts} 或 {ok:false, attempts}
  */
 export async function planSubjects({ text, provider, maxRounds = 2 } = {}) {
-  if (!text || typeof text !== "string") throw new Error("text 必须是非空字符串");
+  if (typeof text !== "string" || text.trim() === "") throw new Error("text 必须是非空字符串");
   if (!provider) throw new Error("必须提供 provider（createProvider 的产物）");
   const messages = [
     { role: "system", content: buildPlanSystemPrompt() },

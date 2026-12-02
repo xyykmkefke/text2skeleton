@@ -23,6 +23,15 @@ const validateSchema = ajv.compile(schemaJSON);
 
 export const RETRY_TEMPERATURES = [0.7, 0.4, 0.2];
 
+/**
+ * 输入校验：空串与纯空白（空格/制表符/换行）一律拒绝。
+ * 只判 `!text` 会放过 "   "——mock provider 随后回落到默认骨架，
+ * 凭空产出一份带指纹的「作品」，把非法输入伪装成成功。
+ */
+function assertText(text) {
+  if (typeof text !== "string" || text.trim() === "") throw new Error("text 必须是非空字符串");
+}
+
 /** 从 LLM 原始输出提取 JSON：剥 markdown 栅栏、截取首尾大括号。 */
 export function extractJSON(raw) {
   if (typeof raw !== "string" || raw.trim() === "") return { ok: false, error: "LLM 输出为空" };
@@ -77,7 +86,7 @@ export async function textToSkeleton({
   height = 800,
   maxRounds = RETRY_TEMPERATURES.length,
 } = {}) {
-  if (!text || typeof text !== "string") throw new Error("text 必须是非空字符串");
+  assertText(text);
   if (!provider) throw new Error("必须提供 provider（createProvider 的产物）");
   const messages = [
     { role: "system", content: buildSystemPrompt() },
@@ -160,7 +169,7 @@ export async function textToSkeletons({
   height = 800,
   maxRounds = RETRY_TEMPERATURES.length,
 } = {}) {
-  if (!text || typeof text !== "string") throw new Error("text 必须是非空字符串");
+  assertText(text);
   if (!provider) throw new Error("必须提供 provider（createProvider 的产物）");
 
   const plan = await planSubjects({ text, provider });

@@ -38,7 +38,9 @@ function parseArgs(argv) {
 }
 
 const args = parseArgs(process.argv.slice(2));
-if (args.help || args.positional.length === 0) {
+const text = args.positional.join(" ");
+// 纯空白（空格/制表符/换行）与空串同等对待：走用法提示，不进入管线
+if (args.help || text.trim() === "") {
   console.log(`用法: node cli.mjs "<绘画描述>" [选项]
 选项:
   --seed <n>          随机种子（默认 42；只影响风格/配色，不影响形状）
@@ -52,7 +54,6 @@ if (args.help || args.positional.length === 0) {
   process.exit(args.help ? 0 : 1);
 }
 
-const text = args.positional.join(" ");
 const seed = Number.isInteger(args.seed) && args.seed >= 0 ? args.seed : 42;
 const palette = args.palette ?? "dorian";
 const outDir = args.out ? resolve(args.out, "runs") : join(HERE, "output", "runs");

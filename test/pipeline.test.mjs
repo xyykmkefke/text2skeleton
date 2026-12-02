@@ -152,6 +152,20 @@ test("pipeline: maxRounds=1 限制轮数", async () => {
   assert.equal(r.attempts.length, 1);
 });
 
+test("pipeline: 空串与纯空白输入一律拒绝（不伪造作品）", async () => {
+  const provider = createProvider({ kind: "mock" });
+  for (const blank of ["", "   ", "\t\n ", "\u3000"]) {
+    await assert.rejects(() => textToSkeleton({ text: blank, provider, seed: 42 }), /text 必须是非空字符串/);
+  }
+});
+
+test("pipeline: 首尾带空白的正常描述仍可通过", async () => {
+  const provider = createProvider({ kind: "mock" });
+  const r = await textToSkeleton({ text: "  雪人  ", provider, seed: 42 });
+  assert.equal(r.ok, true);
+  assert.ok(r.skeleton.parts.length > 0);
+});
+
 // ————— mock provider 全链路 + 指纹确定性 —————
 
 test("mock provider: 雪人关键词命中", async () => {
