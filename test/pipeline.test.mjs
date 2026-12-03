@@ -161,8 +161,8 @@ test("pipeline: 非法 maxRounds 在调用 provider 前被拒绝（不再 0 轮�
       throw new Error("不该被调用");
     },
   };
-  for (const bad of [NaN, 0, -1, 3.5, Infinity, "3"]) {
-    await assert.rejects(() => textToSkeleton({ text: "雪人", provider, maxRounds: bad }), /maxRounds 必须是 ≥1 的整数/);
+  for (const bad of [NaN, 0, -1, 3.5, Infinity, "3", 11]) {
+    await assert.rejects(() => textToSkeleton({ text: "雪人", provider, maxRounds: bad }), /maxRounds 必须是 1\.\.10 的整数/);
   }
   assert.equal(calls, 0);
 });
@@ -176,16 +176,28 @@ test("pipeline: 非法 seed/palette/宽高在调用 provider 前被拒绝", asyn
       throw new Error("不该被调用");
     },
   };
-  await assert.rejects(() => textToSkeleton({ text: "雪人", provider, seed: -5 }), /seed 必须是非负整数/);
+  await assert.rejects(() => textToSkeleton({ text: "雪人", provider, seed: -5 }), /seed 必须是 \[0, 4294967295\]/);
+  await assert.rejects(() => textToSkeleton({ text: "雪人", provider, seed: 4294967296 }), /seed 必须是 \[0, 4294967295\]/);
   await assert.rejects(() => textToSkeleton({ text: "雪人", provider, palette: "bogus" }), /未知调色板/);
-  await assert.rejects(() => textToSkeleton({ text: "雪人", provider, width: 99 }), /width 必须是 100\.\.4096/);
-  await assert.rejects(() => textToSkeleton({ text: "雪人", provider, height: 5000 }), /height 必须是 100\.\.4096/);
+  await assert.rejects(() => textToSkeleton({ text: "雪人", provider, width: 0 }), /width 必须是 1\.\.16384/);
+  await assert.rejects(() => textToSkeleton({ text: "雪人", provider, height: 16385 }), /height 必须是 1\.\.16384/);
   assert.equal(calls, 0);
+});
+
+test("pipeline: 上界内的合法值不再被误拒（4097 宽、32 位 seed、10 轮）", async () => {
+  const provider = createProvider({ kind: "mock" });
+  const wide = await textToSkeleton({ text: "雪人", provider, width: 4097, height: 4097 });
+  assert.equal(wide.ok, true);
+  assert.equal(wide.meta.width, 4097);
+  const seeded = await textToSkeleton({ text: "雪人", provider, seed: 0xffffffff });
+  assert.equal(seeded.ok, true);
+  const rounds = await textToSkeleton({ text: "雪人", provider, maxRounds: 10 });
+  assert.equal(rounds.ok, true);
 });
 
 test("textToSkeletons: 非法 maxRounds 同口径拒绝", async () => {
   const provider = createProvider({ kind: "mock" });
-  await assert.rejects(() => textToSkeletons({ text: "雪人", provider, maxRounds: NaN }), /maxRounds 必须是 ≥1 的整数/);
+  await assert.rejects(() => textToSkeletons({ text: "雪人", provider, maxRounds: NaN }), /maxRounds 必须是 1\.\.10 的整数/);
 });
 
 test("pipeline: 空串与纯空白输入一律拒绝（不伪造作品）", async () => {

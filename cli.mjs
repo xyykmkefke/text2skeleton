@@ -91,12 +91,13 @@ if (args.help || text.trim() === "") {
 
 // 语义上不合法的数字不再静默改写：--seed -5 以前被悄悄换回 42，
 // --max-rounds 0 则一轮不跑却报成「0 轮后仍未通过校验」，都让用户以为参数生效了。
-if (args.seed !== undefined && (!Number.isInteger(args.seed) || args.seed < 0)) {
-  console.error(`[text2skeleton] --seed 必须是非负整数，收到 ${args.seed}`);
+// 上界与 buildPackage/spec 对齐（seed 32 位；max-rounds 上限 10 防真实端点被刷）。
+if (args.seed !== undefined && (!Number.isInteger(args.seed) || args.seed < 0 || args.seed > 0xffffffff)) {
+  console.error(`[text2skeleton] --seed 必须是 [0, 4294967295] 内的整数，收到 ${args.seed}`);
   process.exit(1);
 }
-if (args.maxRounds !== undefined && (!Number.isInteger(args.maxRounds) || args.maxRounds < 1)) {
-  console.error(`[text2skeleton] --max-rounds 必须是不小于 1 的整数，收到 ${args.maxRounds}`);
+if (args.maxRounds !== undefined && (!Number.isInteger(args.maxRounds) || args.maxRounds < 1 || args.maxRounds > 10)) {
+  console.error(`[text2skeleton] --max-rounds 必须是 1..10 的整数，收到 ${args.maxRounds}`);
   process.exit(1);
 }
 const seed = args.seed ?? 42;

@@ -48,13 +48,25 @@ test("CLI: --max-rounds 后面跟另一个选项时不吞掉它（描述不被�
 test("CLI: --seed 负数不再静默改回 42，而是明确拒绝", () => {
   const r = run(["画一个雪人", "--seed", "-5", "--no-png"]);
   assert.equal(r.code, 1);
-  assert.match(r.err, /--seed 必须是非负整数/);
+  assert.match(r.err, /--seed 必须是 \[0, 4294967295\]/);
 });
 
 test("CLI: --max-rounds 0 明确拒绝（原先一轮不跑却报校验失败）", () => {
   const r = run(["画一个雪人", "--max-rounds", "0", "--no-png"]);
   assert.equal(r.code, 1);
-  assert.match(r.err, /--max-rounds 必须是不小于 1 的整数/);
+  assert.match(r.err, /--max-rounds 必须是 1\.\.10/);
+});
+
+test("CLI: --max-rounds 超上限与 --seed 超 32 位都被入口挡住", () => {
+  const rounds = run(["画一个雪人", "--max-rounds", "11", "--no-png"]);
+  assert.equal(rounds.code, 1);
+  assert.match(rounds.err, /--max-rounds 必须是 1\.\.10/);
+  assert.doesNotMatch(rounds.err, /at .*pipeline\.js/);
+
+  const seed = run(["画一个雪人", "--seed", "4294967296", "--no-png"]);
+  assert.equal(seed.code, 1);
+  assert.match(seed.err, /--seed 必须是 \[0, 4294967295\]/);
+  assert.doesNotMatch(seed.err, /at .*pipeline\.js/);
 });
 
 test("CLI: 未知调色板在入口挡住，不打出 genart 内部栈", () => {

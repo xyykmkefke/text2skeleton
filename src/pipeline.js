@@ -37,16 +37,26 @@ function assertText(text) {
  * 在**已经花掉一次 LLM 调用之后**才抛错，破坏 {ok:false} 契约；maxRounds 非法
  * 更会让循环一轮不跑（NaN/0/负数）或永不结束（Infinity），且结束后没有任何
  * 「参数非法」的信息——用户只能看到「0 轮后仍未通过校验：」。
+ *
+ * 边界与 genart buildPackage / spec/genart-1.schema.json 对齐：
+ * seed 0..4294967295；render 尺寸 1..16384（不是骨架 canvas 的 100..4096）。
+ * maxRounds 设上限 10：默认 3 已足够收敛，更大的值只会重复真实 LLM 调用。
  */
+const MAX_ROUNDS_LIMIT = 10;
+const SEED_MAX = 0xffffffff;
+const DIM_MAX = 16384;
+
 function assertGenerationParams({ seed, palette, width, height, maxRounds }) {
-  if (!Number.isInteger(maxRounds) || maxRounds < 1) {
-    throw new Error(`maxRounds 必须是 ≥1 的整数，收到 ${String(maxRounds)}`);
+  if (!Number.isInteger(maxRounds) || maxRounds < 1 || maxRounds > MAX_ROUNDS_LIMIT) {
+    throw new Error(`maxRounds 必须是 1..${MAX_ROUNDS_LIMIT} 的整数，收到 ${String(maxRounds)}`);
   }
-  if (!Number.isInteger(seed) || seed < 0) throw new Error(`seed 必须是非负整数，收到 ${String(seed)}`);
+  if (!Number.isInteger(seed) || seed < 0 || seed > SEED_MAX) {
+    throw new Error(`seed 必须是 [0, ${SEED_MAX}] 内的整数，收到 ${String(seed)}`);
+  }
   if (!Object.hasOwn(PALETTES, palette)) throw new Error(`未知调色板 ${JSON.stringify(palette)}`);
   for (const [name, value] of [["width", width], ["height", height]]) {
-    if (!Number.isInteger(value) || value < 100 || value > 4096) {
-      throw new Error(`${name} 必须是 100..4096 的整数，收到 ${String(value)}`);
+    if (!Number.isInteger(value) || value < 1 || value > DIM_MAX) {
+      throw new Error(`${name} 必须是 1..${DIM_MAX} 的整数，收到 ${String(value)}`);
     }
   }
 }

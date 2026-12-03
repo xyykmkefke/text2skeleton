@@ -59,6 +59,11 @@ export function planErrors(value) {
  */
 export async function planSubjects({ text, provider, maxRounds = 2 } = {}) {
   if (typeof text !== "string" || text.trim() === "") throw new Error("text 必须是非空字符串");
+  // 与 pipeline 同口径：非法轮数会让循环一轮不跑并返回 {ok:false, attempts:[]}，
+  // 调用方只能看到「主体规划 0 轮后仍未通过校验：」这种没有原因的空报错。
+  if (!Number.isInteger(maxRounds) || maxRounds < 1) {
+    throw new Error(`maxRounds 必须是 ≥1 的整数，收到 ${String(maxRounds)}`);
+  }
   if (!provider) throw new Error("必须提供 provider（createProvider 的产物）");
   const messages = [
     { role: "system", content: buildPlanSystemPrompt() },

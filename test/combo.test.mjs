@@ -74,6 +74,21 @@ test("planSubjects: 两轮耗尽返回 ok:false", async () => {
   assert.equal(r.attempts.length, 2);
 });
 
+test("planSubjects: 非法 maxRounds 在调用 provider 前被拒绝", async () => {
+  let calls = 0;
+  const provider = {
+    kind: "probe",
+    async chat() {
+      calls++;
+      throw new Error("不该被调用");
+    },
+  };
+  for (const bad of [NaN, 0, -1, 1.5]) {
+    await assert.rejects(() => planSubjects({ text: "画只猫", provider, maxRounds: bad }), /maxRounds 必须是 ≥1 的整数/);
+  }
+  assert.equal(calls, 0);
+});
+
 // ————— textToSkeletons 编排 —————
 
 test("textToSkeletons: 单主体退化为 skeleton-flat 路径（mode=single）", async () => {
