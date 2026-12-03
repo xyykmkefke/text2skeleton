@@ -241,6 +241,16 @@ test("mock provider: 描述里含「错误」不再被误判成重试轮", async
   assert.deepEqual(r.skeleton.parts.map((p) => p.id), botIds);
 });
 
+test("mock provider: 描述里含「请修正后」也不被误判成重试轮", async () => {
+  const botIds = JSON.parse(
+    readFileSync(join(ROOT, "..", "genart-runtime", "examples", "skeletons", "bot.json"), "utf8")
+  ).parts.map((p) => p.id);
+  const provider = createProvider({ kind: "mock" });
+  const r = await textToSkeleton({ text: "画一个写着请修正后的机器人", provider, seed: 7 });
+  assert.equal(r.ok, true);
+  assert.deepEqual(r.skeleton.parts.map((p) => p.id), botIds);
+});
+
 test("指纹确定性: 同骨架同 seed 一致, 异 seed 不同", async () => {
   const provider = createProvider({ kind: "mock" });
   const a = await textToSkeleton({ text: "雪人", provider, seed: 100 });
@@ -437,6 +447,103 @@ test("chatCompletion: 上游错误体回显 apiKey 时脱敏", async () => {
     await assert.rejects(
       () => chatCompletion({ baseURL: `http://127.0.0.1:${server.address().port}`, apiKey: key, payload: { model: "m", messages: [] } }),
       (e) => e.message.includes("***") && !e.message.includes(key)
+    );
+  } finally {
+    server.close();
+  }
+});
+
+test("chatCompletion: 编码/base64/截断形态的 apiKey 也脱敏", async () => {
+  const { createServer } = await import("node:http");
+  const { chatCompletion } = await import("../src/llm.js");
+  const key = "sk-a+b/c=d&e=f";
+  const base64 = Buffer.from(key, "utf8").toString("base64");
+  const body = JSON.stringify({
+    error: { message: `enc=${encodeURIComponent(key)} b64=${base64} trunc=${key.slice(0, 8)}` },
+  });
+  const server = createServer((req, res) => {
+    req.resume();
+    req.on("end", () => {
+      res.writeHead(401, { "content-type": "application/json" });
+      res.end(body);
+    });
+  });
+  await new Promise((r) => server.listen(0, "127.0.0.1", r));
+  try {
+    await assert.rejects(
+      () => chatCompletion({ baseURL: `http://127.0.0.1:${server.address().port}`, apiKey: key, payload: { model: "m", messages: [] } }),
+      (e) =>
+        !e.message.includes(key) &&
+        !e.message.includes(encodeURIComponent(key)) &&
+        !e.message.includes(base64) &&
+        e.message.split("***").length >= 4
+    );
+  } finally {
+    server.close();
+  }
+});
+
+test("chatCompletion: 超时包成带超时值的明确错误", async () => {
+  const { createServer } = await import("node:http");
+  const { chatCompletion } = await import("../src/llm.js");
+  const server = createServer((req) => req.resume()); // 不响应
+  await new Promise((r) => server.listen(0, "127.0.0.1", r));
+  try {
+    await assert.rejects(
+      () => chatCompletion({ baseURL: `http://127.0.0.1:${server.address().port}`, payload: { model: "m", messages: [] }, timeoutMs: 50 }),
+      (e) => e.name === "Error" && /LLM 请求超时（50ms）/.test(e.message)
+    );
+  } finally {
+    server.closeAllConnections?.();
+    server.close();
+  }
+});
+
+test("chatCompletion: 5xx 错误体含 stream 字样不再重复请求", async () => {
+  const { createServer } = await import("node:http");
+  const { chatCompletion } = await import("../src/llm.js");
+  let calls = 0;
+  const server = createServer((req, res) => {
+    calls++;
+    req.resume();
+    req.on("end", () => {
+      res.writeHead(503, { "content-type": "application/json" });
+      res.end(JSON.stringify({ error: "upstream stream reset" }));
+    });
+  });
+  await new Promise((r) => server.listen(0, "127.0.0.1", r));
+  try {
+    await assert.rejects(
+      () => chatCompletion({ baseURL: `http://127.0.0.1:${server.address().port}`, payload: { model: "m", messages: [] } }),
+      /HTTP 503: .*upstream stream reset/
+    );
+    assert.equal(calls, 1);
+  } finally {
+    server.close();
+  }
+});
+
+test("SSE: [DONE] 之后同一 chunk 的 error 帧仍上抛", async () => {
+  const { createServer } = await import("node:http");
+  const { chatCompletion } = await import("../src/llm.js");
+  const server = createServer((req, res) => {
+    let body = "";
+    req.on("data", (c) => (body += c));
+    req.on("end", () => {
+      if (!/"stream":true/.test(body)) {
+        res.writeHead(400, { "content-type": "application/json" });
+        res.end(JSON.stringify({ error: "request_stream_required" }));
+        return;
+      }
+      res.writeHead(200, { "content-type": "text/event-stream" });
+      res.end('data: [DONE]\n\ndata: {"error":{"message":"quota","code":429}}\n\n');
+    });
+  });
+  await new Promise((r) => server.listen(0, "127.0.0.1", r));
+  try {
+    await assert.rejects(
+      () => chatCompletion({ baseURL: `http://127.0.0.1:${server.address().port}`, payload: { model: "m", messages: [] } }),
+      /quota \(429\)/
     );
   } finally {
     server.close();

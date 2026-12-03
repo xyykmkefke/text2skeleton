@@ -43,7 +43,12 @@ function formatError(err) {
 function redact(text, secrets) {
   let out = String(text);
   for (const s of secrets) {
-    if (typeof s === "string" && s.length >= 4) out = out.split(s).join("***");
+    if (typeof s !== "string" || s.length < 4) continue;
+    // 上游可能以 URL 编码、base64 或截断前缀回显同一个值，只替换明文会漏。
+    const variants = [s, encodeURIComponent(s), Buffer.from(s, "utf8").toString("base64"), s.slice(0, 8)];
+    for (const v of variants) {
+      if (typeof v === "string" && v.length >= 4) out = out.split(v).join("***");
+    }
   }
   return out;
 }
@@ -70,8 +75,22 @@ function chatURL(baseURL) {
  * （如 Genie BaaS 的 request_stream_required），自动降级为 SSE 累积。
  * headers 允许调用方补充自定义头（某些网关需要额外鉴权头）。
  * 默认 180s 超时（真实端点 TTFT 可达 28s，防端点挂起时闭环卡死）。
+ *
+ * 超时/中止原本抛原生 TimeoutError，CLI 会以未捕获栈收场；这里统一包成
+ * 带超时值的可诊断错误，调用方（pipeline/CLI）不必理解 DOMException。
  */
-export async function chatCompletion({ baseURL, apiKey, model, headers = {}, payload, label = "LLM", timeoutMs = 180_000 }) {
+export async function chatCompletion(options = {}) {
+  try {
+    return await doChatCompletion(options);
+  } catch (e) {
+    if (e && (e.name === "TimeoutError" || e.name === "AbortError")) {
+      throw new Error(`${options.label ?? "LLM"} 请求超时（${options.timeoutMs ?? 180_000}ms）`);
+    }
+    throw e;
+  }
+}
+
+async function doChatCompletion({ baseURL, apiKey, model, headers = {}, payload, label = "LLM", timeoutMs = 180_000 }) {
   const url = chatURL(baseURL);
   // apiKey 缺省时不发 Authorization（某些网关用自定义头鉴权，Bearer 会被误判为会话令牌）
   const baseHeaders = {
@@ -79,8 +98,14 @@ export async function chatCompletion({ baseURL, apiKey, model, headers = {}, pay
     ...(apiKey ? { authorization: `Bearer ${apiKey}` } : {}),
     ...headers,
   };
-  // 错误文案里出现这些值时一律脱敏（上游可能回显请求头）。
+  // 错误文案里出现这些值时一律脱敏（上游可能回显请求头）。URL query 里
+  // 也可能带凭据（部分网关用 ?key=...），一并纳入。
   const secrets = [apiKey, ...Object.values(headers)];
+  try {
+    for (const v of new URL(url).searchParams.values()) secrets.push(v);
+  } catch {
+    /* chatURL 已校验，不会走到这里 */
+  }
   const safe = (text) => redact(text, secrets);
   const post = (stream) =>
     fetch(url, {
@@ -92,8 +117,10 @@ export async function chatCompletion({ baseURL, apiKey, model, headers = {}, pay
   let res = await post(false);
   if (!res.ok) {
     const errText = await res.text();
-    // 有些 OpenAI 兼容网关仅支持流式（报错可能是 stream 字样，也可能笼统 400）——自动降级重试
-    if (/stream/i.test(errText) || res.status === 400) {
+    // 仅在明确的「仅支持流式」信号下降级：笼统 400 或结构化 stream 错误码。
+    // 以前 5xx 错误体里只要出现 "stream" 二字就会再发一次流式请求，把首个
+    // 错误覆盖成第二次的（且重复计费）。
+    if (res.status === 400 || /request_stream_required|only\s+stream/i.test(errText)) {
       res = await post(true);
       if (!res.ok) throw new Error(`${label} HTTP ${res.status}: ${safe(await res.text()).slice(0, 300)}`);
       return await readSSEContent(res, label, safe);
@@ -150,15 +177,18 @@ async function readSSEContent(res, label = "LLM", safe = (s) => s) {
   for await (const chunk of res.body) {
     buffer += decoder.decode(chunk, { stream: true });
     let idx;
+    let doneInChunk = false;
+    // 见到 [DONE] 只标记完成，不立即 break：同一 chunk 里后续还可能有 error 帧
+    // （有的网关把收尾错误排在 DONE 之后），提前退出会把上游错误静默吞掉。
     while ((idx = buffer.search(/\r?\n\r?\n/)) !== -1) {
       const frame = buffer.slice(0, idx);
       buffer = buffer.slice(idx + buffer.slice(idx).match(/^\r?\n\r?\n/)[0].length);
-      if (flush(frame)) {
-        finished = true;
-        break;
-      }
+      if (flush(frame)) doneInChunk = true;
     }
-    if (finished) break;
+    if (doneInChunk) {
+      finished = true;
+      break;
+    }
   }
   // 流结束时缓冲区里可能还剩最后一帧没有结尾空行（有些网关的收尾方式），
   // 直接丢弃会静默少掉一段正文，这里补一次 flush。
@@ -193,8 +223,10 @@ export function createProvider(options = {}) {
         // 重试轮（最后一条 user 是 buildRetryMessage/规划修正提示）：换一个保证合法的输出。
         // 不能只判「错误」二字——用户描述里出现「画一个显示错误提示的机器人」时，
         // 首次请求就会被误判成重试轮，返回雪人骨架（与描述不符却 ok:true）。
+        // 也不能只判「请修正后」——首次描述可能恰好包含该短语；必须已有回喂历史
+        // （system+user+assistant+user），才可能是重试轮。
         const last = messages[messages.length - 1]?.content ?? "";
-        if (typeof last === "string" && last.includes("请修正后")) {
+        if (messages.length > 2 && typeof last === "string" && last.includes("请修正后")) {
           return JSON.stringify(loadSkeleton("snowman", join(ROOT, "fixtures")));
         }
         const text = messages.find((m) => m.role === "user")?.content ?? "";
