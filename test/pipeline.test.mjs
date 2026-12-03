@@ -200,3 +200,57 @@ test("CLI 级验证: buildPackage 产物结构完整", async () => {
   assert.equal(r.pack.params.palette, "aubade");
   assert.ok(r.svg.includes("<svg"));
 });
+
+// ————— SSE 流解析（llm.js）—————
+// 只找 "\n\n" 会漏 CRLF 帧与流末无空行的收尾帧，两种都会静默返回残缺正文。
+
+/** 起一个假网关：语义同 chatCompletion 的降级路径（非流式 400 → 流式）。 */
+async function withFakeStream(frames, fn) {
+  const { createServer } = await import("node:http");
+  const { chatCompletion } = await import("../src/llm.js");
+  const server = createServer((req, res) => {
+    let body = "";
+    req.on("data", (c) => (body += c));
+    req.on("end", () => {
+      if (!/"stream":true/.test(body)) {
+        res.writeHead(400, { "content-type": "application/json" });
+        res.end(JSON.stringify({ error: "request_stream_required" }));
+        return;
+      }
+      res.writeHead(200, { "content-type": "text/event-stream" });
+      for (const f of frames) res.write(f);
+      res.end();
+    });
+  });
+  await new Promise((r) => server.listen(0, "127.0.0.1", r));
+  try {
+    return await fn(`http://127.0.0.1:${server.address().port}`, chatCompletion);
+  } finally {
+    server.close();
+  }
+}
+
+const sseFrame = (text, eol = "\n") =>
+  `data: ${JSON.stringify({ choices: [{ delta: { content: text } }] })}${eol}${eol}`;
+
+test("SSE: LF 分帧正常累积", async () => {
+  const out = await withFakeStream([sseFrame("AA"), sseFrame("BB"), "data: [DONE]\n\n"], (baseURL, chat) =>
+    chat({ baseURL, payload: { model: "m", messages: [] } })
+  );
+  assert.equal(out, "AABB");
+});
+
+test("SSE: CRLF 分帧不被丢弃（规范允许 CRLF）", async () => {
+  const out = await withFakeStream(
+    [sseFrame("AA", "\r\n"), sseFrame("BB", "\r\n"), "data: [DONE]\r\n\r\n"],
+    (baseURL, chat) => chat({ baseURL, payload: { model: "m", messages: [] } })
+  );
+  assert.equal(out, "AABB");
+});
+
+test("SSE: 末帧不带结尾空行时仍被收下", async () => {
+  const out = await withFakeStream([sseFrame("AA"), 'data: {"choices":[{"delta":{"content":"BB"}}]}\n'], (baseURL, chat) =>
+    chat({ baseURL, payload: { model: "m", messages: [] } })
+  );
+  assert.equal(out, "AABB");
+});

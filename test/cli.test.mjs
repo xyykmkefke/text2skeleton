@@ -1,0 +1,71 @@
+/**
+ * CLI 参数解析测试（cli.mjs）。
+ *
+ * 覆盖此前三类「参数写错却看不出是在哪错」的行为：
+ * - --max-rounds 缺值/非数字 → Number() 得 NaN → 重试循环 0 轮 → 合法描述被报成
+ *   「0 轮后仍未通过校验」；
+ * - --max-rounds --seed 99 → --seed 被当成值吃掉、99 落进 positional 污染描述；
+ * - --seed -5 / --max-rounds 0 被静默改写，用户以为参数生效了；
+ * - 非法调色板名一路走到 genart 内部抛错，CLI 打出整段栈。
+ */
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { join, dirname } from "node:path";
+import { fileURLToPath } from "node:url";
+
+const HERE = dirname(fileURLToPath(import.meta.url));
+const CLI = join(HERE, "..", "cli.mjs");
+
+function run(args) {
+  const r = spawnSync(process.execPath, [CLI, ...args], { encoding: "utf8", timeout: 60_000 });
+  return { code: r.status, out: r.stdout ?? "", err: r.stderr ?? "" };
+}
+
+test("CLI: --max-rounds 缺值 → 报缺值并以 1 退出（不是 0 轮校验失败）", () => {
+  const r = run(["画一个雪人", "--max-rounds", "--no-png"]);
+  assert.equal(r.code, 1);
+  assert.match(r.err, /--max-rounds 需要一个数值参数/);
+  assert.doesNotMatch(r.out + r.err, /0 轮后仍未通过校验/);
+});
+
+test("CLI: --max-rounds 非数字 → 报非数字并以 1 退出", () => {
+  const r = run(["画一个雪人", "--max-rounds", "abc", "--no-png"]);
+  assert.equal(r.code, 1);
+  assert.match(r.err, /--max-rounds 的值不是数字/);
+});
+
+test("CLI: --max-rounds 后面跟另一个选项时不吞掉它（描述不被污染）", () => {
+  const r = run(["画一个雪人", "--max-rounds", "--seed", "99", "--no-png"]);
+  assert.equal(r.code, 1);
+  assert.match(r.err, /--max-rounds 需要一个数值参数/);
+  // 关键：99 不该掉进描述里
+  assert.doesNotMatch(r.out, /描述: 画一个雪人 99/);
+});
+
+test("CLI: --seed 负数不再静默改回 42，而是明确拒绝", () => {
+  const r = run(["画一个雪人", "--seed", "-5", "--no-png"]);
+  assert.equal(r.code, 1);
+  assert.match(r.err, /--seed 必须是非负整数/);
+});
+
+test("CLI: --max-rounds 0 明确拒绝（原先一轮不跑却报校验失败）", () => {
+  const r = run(["画一个雪人", "--max-rounds", "0", "--no-png"]);
+  assert.equal(r.code, 1);
+  assert.match(r.err, /--max-rounds 必须是不小于 1 的整数/);
+});
+
+test("CLI: 未知调色板在入口挡住，不打出 genart 内部栈", () => {
+  const r = run(["画一个雪人", "--palette", "bogus", "--no-png"]);
+  assert.equal(r.code, 1);
+  assert.match(r.err, /未知调色板 "bogus"/);
+  assert.match(r.err, /dorian\|nocturne/);
+  assert.doesNotMatch(r.err, /skeleton-flat\.js/);
+});
+
+test("CLI: 合法参数仍正常出图（回归）", () => {
+  const r = run(["画一个雪人", "--seed", "7", "--palette", "aubade", "--max-rounds", "2", "--no-png"]);
+  assert.equal(r.code, 0, r.err);
+  assert.match(r.out, /✓ \d+ 轮通过校验/);
+  assert.match(r.out, /指纹: sha256:/);
+});

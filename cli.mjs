@@ -15,21 +15,51 @@ import { fileURLToPath } from "node:url";
 import { Resvg } from "@resvg/resvg-js";
 import { createProvider } from "./src/llm.js";
 import { textToSkeleton, textToSkeletons } from "./src/pipeline.js";
-import { SKELETON_SCHEMA_VERSION } from "./src/genart.js";
+import { SKELETON_SCHEMA_VERSION, PALETTES } from "./src/genart.js";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 
+/**
+ * 取一个数字型选项值。
+ * 之前直接 `Number(argv[++i])`：缺值或写了非数字时得到 NaN，
+ * --max-rounds 的 NaN 让重试循环一轮都不跑，合法描述被报成「0 轮仍未通过校验」；
+ * 而 `--max-rounds --seed 99` 会把 --seed 当成值吃掉、99 掉进 positional 污染描述。
+ */
+function numValue(argv, i, flag) {
+  const raw = argv[i + 1];
+  if (raw === undefined) return { error: `${flag} 需要一个数值参数` };
+  // 负数本身是合法数字（"-5"），不能只按「以 - 开头」判成缺值；
+  // 真正的缺值形态是下一个 token 为选项名（"--seed"），Number 会得 NaN。
+  const n = Number(raw);
+  if (!Number.isFinite(n)) {
+    return { error: raw.startsWith("-") ? `${flag} 需要一个数值参数` : `${flag} 的值不是数字: ${JSON.stringify(raw)}` };
+  }
+  return { value: n };
+}
+
 function parseArgs(argv) {
   const args = { positional: [] };
+  const fail = (error) => {
+    args.error = error;
+    return args;
+  };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
-    if (a === "--seed") args.seed = Number(argv[++i]);
-    else if (a === "--palette") args.palette = argv[++i];
-    else if (a === "--out") args.out = argv[++i];
-    else if (a === "--provider") args.provider = argv[++i];
-    else if (a === "--max-rounds") args.maxRounds = Number(argv[++i]);
-    else if (a === "--combo") args.combo = true;
-    else if (a === "--layout") args.layout = argv[++i];
+    if (a === "--seed" || a === "--max-rounds") {
+      const { value, error } = numValue(argv, i, a);
+      if (error) return fail(error);
+      i++;
+      if (a === "--seed") args.seed = value;
+      else args.maxRounds = value;
+    } else if (a === "--palette" || a === "--out" || a === "--provider" || a === "--layout") {
+      const v = argv[i + 1];
+      if (v === undefined || v.startsWith("--")) return fail(`${a} 需要一个参数值`);
+      i++;
+      if (a === "--palette") args.palette = v;
+      else if (a === "--out") args.out = v;
+      else if (a === "--provider") args.provider = v;
+      else args.layout = v;
+    } else if (a === "--combo") args.combo = true;
     else if (a === "--no-png") args.noPng = true;
     else if (a === "--help" || a === "-h") args.help = true;
     else args.positional.push(a);
@@ -38,6 +68,11 @@ function parseArgs(argv) {
 }
 
 const args = parseArgs(process.argv.slice(2));
+// 参数本身写错（缺值/非数字）优先于用法提示报出来，否则用户会盯着用法发呆
+if (args.error) {
+  console.error(`[text2skeleton] ${args.error}`);
+  process.exit(1);
+}
 const text = args.positional.join(" ");
 // 纯空白（空格/制表符/换行）与空串同等对待：走用法提示，不进入管线
 if (args.help || text.trim() === "") {
@@ -54,8 +89,24 @@ if (args.help || text.trim() === "") {
   process.exit(args.help ? 0 : 1);
 }
 
-const seed = Number.isInteger(args.seed) && args.seed >= 0 ? args.seed : 42;
+// 语义上不合法的数字不再静默改写：--seed -5 以前被悄悄换回 42，
+// --max-rounds 0 则一轮不跑却报成「0 轮后仍未通过校验」，都让用户以为参数生效了。
+if (args.seed !== undefined && (!Number.isInteger(args.seed) || args.seed < 0)) {
+  console.error(`[text2skeleton] --seed 必须是非负整数，收到 ${args.seed}`);
+  process.exit(1);
+}
+if (args.maxRounds !== undefined && (!Number.isInteger(args.maxRounds) || args.maxRounds < 1)) {
+  console.error(`[text2skeleton] --max-rounds 必须是不小于 1 的整数，收到 ${args.maxRounds}`);
+  process.exit(1);
+}
+const seed = args.seed ?? 42;
 const palette = args.palette ?? "dorian";
+// 非法调色板名会一路走到 genart validateParams 抛错，CLI 打出整段栈（指向
+// genart-runtime 内部文件），用户看不出是自己参数写错了。在入口按合法表挡住。
+if (!Object.hasOwn(PALETTES, palette)) {
+  console.error(`[text2skeleton] 未知调色板 ${JSON.stringify(palette)}，可选: ${Object.keys(PALETTES).join("|")}`);
+  process.exit(1);
+}
 const outDir = args.out ? resolve(args.out, "runs") : join(HERE, "output", "runs");
 const provider = createProvider(args.provider ? { kind: args.provider } : {});
 
@@ -72,6 +123,8 @@ if (!result.ok) {
     for (const a of result.attempts ?? []) {
       console.error(`  第 ${a.round + 1} 轮: ${(a.errors ?? []).slice(0, 4).join(" | ")}`);
     }
+  } else if (result.stage === "combo") {
+    console.error(`[text2skeleton] 多主体排布失败：${result.error}`);
   } else if (result.stage === "semantic" && result.perSubject) {
     console.error(`[text2skeleton] 主体 ${result.failedSubject}（"${result.perSubject[result.failedSubject]?.subject}"）未通过校验：`);
     const bad = result.perSubject[result.failedSubject];

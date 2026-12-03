@@ -67,25 +67,35 @@ async function readSSEContent(res) {
   const decoder = new TextDecoder();
   let buffer = "";
   let content = "";
+  // 帧按空行分隔，但分隔符可能是 LF 也可能是 CRLF（SSE 规范两种都合法，
+  // 部分网关固定用 CRLF）。只找 "\n\n" 会让整条流一帧都切不出来，
+  // 最终返回空串——上游拿到 "" 后按「LLM 输出为空」重试，真实内容全被丢掉。
+  const flush = (frame) => {
+    for (const line of frame.split(/\r?\n/)) {
+      if (!line.startsWith("data:")) continue;
+      const data = line.slice(5).trim();
+      if (data === "[DONE]") return true;
+      try {
+        const parsed = JSON.parse(data);
+        content += parsed.choices?.[0]?.delta?.content ?? "";
+      } catch {
+        /* 跳过非 JSON 帧 */
+      }
+    }
+    return false;
+  };
   for await (const chunk of res.body) {
     buffer += decoder.decode(chunk, { stream: true });
     let idx;
-    while ((idx = buffer.indexOf("\n\n")) !== -1) {
+    while ((idx = buffer.search(/\r?\n\r?\n/)) !== -1) {
       const frame = buffer.slice(0, idx);
-      buffer = buffer.slice(idx + 2);
-      for (const line of frame.split("\n")) {
-        if (!line.startsWith("data:")) continue;
-        const data = line.slice(5).trim();
-        if (data === "[DONE]") return content;
-        try {
-          const parsed = JSON.parse(data);
-          content += parsed.choices?.[0]?.delta?.content ?? "";
-        } catch {
-          /* 跳过非 JSON 帧 */
-        }
-      }
+      buffer = buffer.slice(idx + buffer.slice(idx).match(/^\r?\n\r?\n/)[0].length);
+      if (flush(frame)) return content;
     }
   }
+  // 流结束时缓冲区里可能还剩最后一帧没有结尾空行（有些网关的收尾方式），
+  // 直接丢弃会静默少掉一段正文，这里补一次 flush。
+  if (buffer.trim() !== "") flush(buffer);
   return content;
 }
 

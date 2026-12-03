@@ -158,6 +158,7 @@ export async function textToSkeleton({
  *          多主体 { ok:true, mode:"combo", skeletons, layout, subjects, pack, fingerprint, svg, perSubject, meta }
  *          规划失败 { ok:false, stage:"plan", attempts }
  *          某主体失败 { ok:false, stage:"semantic", failedSubject, perSubject, meta }
+ *          combo 打包失败 { ok:false, stage:"combo", error, perSubject, meta }
  */
 export async function textToSkeletons({
   text,
@@ -222,10 +223,14 @@ export async function textToSkeletons({
       render: { target: "svg", width, height },
     });
   } catch (e) {
+    // 打包失败与「某个主体语义失败」是两回事：这里每个主体都已通过校验，
+    // 出错的是 combo 参数（layout/palette/gap 越界）。原先复用 stage:"semantic"
+    // + failedSubject:-1，CLI 会打印「主体 -1（"undefined"）未通过校验」并把
+    // 真正原因（meta.comboError）藏起来——用户看到一条空报错。
     return {
       ok: false,
-      stage: "semantic",
-      failedSubject: -1,
+      stage: "combo",
+      error: e.message,
       perSubject,
       meta: { plan: PLAN_PROMPT_VERSION, prompt: PROMPT_VERSION, schema: SKELETON_SCHEMA_VERSION, comboError: e.message },
     };
