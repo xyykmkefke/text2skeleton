@@ -238,6 +238,7 @@ export async function textToSkeletons({
       fingerprint: firstResult.fingerprint,
       svg: firstResult.svg,
       rounds: firstResult.rounds,
+      totalRounds: firstResult.rounds,
       attempts: firstResult.attempts,
       subjects: plan.subjects,
       meta: { ...firstResult.meta, plan: PLAN_PROMPT_VERSION, planRounds: plan.rounds },
@@ -268,6 +269,11 @@ export async function textToSkeletons({
   }
   const ir = generateComboIR(pack, pack.render);
   const svg = renderSVG(ir, pack.render);
+  // combo 没有单一「本轮」：rounds 取各主体中最大轮数（CLI 的「N 轮通过校验」
+  // 与 --max-rounds 口径一致），totalRounds 保留各主体轮数之和供遥测。
+  // 以前 rounds 是求和，2 个主体各 1 轮会显示「2 轮」，--max-rounds 1 下看似超限。
+  const rounds = perSubject.reduce((m, p) => Math.max(m, p.rounds ?? 0), 0);
+  const totalRounds = perSubject.reduce((sum, p) => sum + (p.rounds ?? 0), 0);
   return {
     ok: true,
     mode: "combo",
@@ -278,9 +284,8 @@ export async function textToSkeletons({
     fingerprint: pack.fingerprint,
     svg,
     perSubject,
-    // combo 没有单一「本轮」：把各主体的轮数/重试过程汇总，避免 CLI 打出
-    // 「✓ undefined 轮通过校验」、report.json 里遥测字段被 JSON.stringify 丢掉。
-    rounds: perSubject.reduce((sum, p) => sum + (p.rounds ?? 0), 0),
+    rounds,
+    totalRounds,
     attempts: perSubject.map((p) => ({ subject: p.subject, attempts: p.attempts })),
     meta: {
       plan: PLAN_PROMPT_VERSION,

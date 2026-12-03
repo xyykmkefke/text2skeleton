@@ -159,7 +159,7 @@ if (!args.noPng) {
 }
 writeFileSync(
   join(runDir, "report.json"),
-  JSON.stringify({ text, ok: true, rounds: result.rounds, attempts: result.attempts, ...result.meta }, null, 2)
+  JSON.stringify({ text, ok: true, rounds: result.rounds, totalRounds: result.totalRounds, attempts: result.attempts, ...result.meta }, null, 2)
 );
 
 console.log(`[text2skeleton] ✓ ${result.rounds} 轮通过校验（mode=${result.mode ?? "single"}）`);
