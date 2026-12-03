@@ -20,7 +20,14 @@ const HERE = dirname(fileURLToPath(import.meta.url));
 const CLI = join(HERE, "..", "cli.mjs");
 
 function run(args) {
-  const r = spawnSync(process.execPath, [CLI, ...args], { encoding: "utf8", timeout: 60_000 });
+  // 隔离环境：cli.mjs 的 createProvider({}) 会读 T2S_*，继承外部 env 会让测试
+  // 改打真实端点（T2S_PROVIDER=openai）或直接失败。强制 mock 并清掉其余变量。
+  const { T2S_PROVIDER, T2S_BASE_URL, T2S_API_KEY, T2S_MODEL, T2S_HEADERS, ...rest } = process.env;
+  const r = spawnSync(process.execPath, [CLI, ...args], {
+    encoding: "utf8",
+    timeout: 60_000,
+    env: { ...rest, T2S_PROVIDER: "mock" },
+  });
   return { code: r.status, out: r.stdout ?? "", err: r.stderr ?? "" };
 }
 
@@ -41,8 +48,9 @@ test("CLI: --max-rounds 后面跟另一个选项时不吞掉它（描述不被�
   const r = run(["画一个雪人", "--max-rounds", "--seed", "99", "--no-png"]);
   assert.equal(r.code, 1);
   assert.match(r.err, /--max-rounds 需要一个数值参数/);
-  // 关键：99 不该掉进描述里
-  assert.doesNotMatch(r.out, /描述: 画一个雪人 99/);
+  // 解析在进入管线前就失败，stdout 必须为空；若 99 被吞进 positional，
+  // 会打印「描述: 画一个雪人 99」并尝试出图。
+  assert.equal(r.out, "");
 });
 
 test("CLI: --seed 负数不再静默改回 42，而是明确拒绝", () => {
@@ -78,10 +86,17 @@ test("CLI: 未知调色板在入口挡住，不打出 genart 内部栈", () => {
 });
 
 test("CLI: 合法参数仍正常出图（回归）", () => {
-  const r = run(["画一个雪人", "--seed", "7", "--palette", "aubade", "--max-rounds", "2", "--no-png"]);
-  assert.equal(r.code, 0, r.err);
-  assert.match(r.out, /✓ \d+ 轮通过校验/);
-  assert.match(r.out, /指纹: sha256:/);
+  // 写进临时目录：以前不给 --out 会落在仓库 output/runs，测试跑多少轮就堆多少。
+  const dir = mkdtempSync(join(tmpdir(), "t2s-ok-"));
+  try {
+    const r = run(["画一个雪人", "--seed", "7", "--palette", "aubade", "--max-rounds", "2", "--out", dir, "--no-png"]);
+    assert.equal(r.code, 0, r.err);
+    assert.match(r.out, /✓ \d+ 轮通过校验/);
+    assert.match(r.out, /指纹: sha256:/);
+    assert.equal(readdirSync(dir).length, 1);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 test("CLI: --out 直接写入指定目录，不再多套一层 runs/", () => {

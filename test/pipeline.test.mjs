@@ -337,7 +337,9 @@ test("SSE: 中文多字节被 chunk 切开仍能拼回", async () => {
   const { createServer } = await import("node:http");
   const { chatCompletion } = await import("../src/llm.js");
   const frame = Buffer.from(sseFrame("雪人"));
-  const split = 12; // 落在「雪」的 UTF-8 字节中间
+  const xueAt = frame.indexOf(Buffer.from("雪"));
+  assert.ok(xueAt > 0, "帧里应包含「雪」");
+  const split = xueAt + 1; // 切在「雪」的 3 字节序列中间，而不是 ASCII 头部
   const server = createServer((req, res) => {
     let body = "";
     req.on("data", (c) => (body += c));
