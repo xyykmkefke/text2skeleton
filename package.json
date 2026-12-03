@@ -8,7 +8,7 @@
     "text2skeleton": "cli.mjs"
   },
   "scripts": {
-    "test": "node --test \"test/*.test.mjs\"",
+    "test": "node --test",
     "t1": "node tools/t1-check.mjs"
   },
   "engines": {

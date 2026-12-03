@@ -13,7 +13,7 @@ import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { buildSystemPrompt, buildRetryMessage, PROMPT_VERSION } from "./prompt.js";
 import { planSubjects, buildPlanSystemPrompt, PLAN_PROMPT_VERSION, MAX_SUBJECTS } from "./plan.js";
-import { validateSkeleton, SKELETON_SCHEMA_VERSION } from "./genart.js";
+import { validateSkeleton, SKELETON_SCHEMA_VERSION, PALETTES } from "./genart.js";
 import { buildPackage, generateIR, renderSVG, generateComboIR } from "./genart.js";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -30,6 +30,25 @@ export const RETRY_TEMPERATURES = [0.7, 0.4, 0.2];
  */
 function assertText(text) {
   if (typeof text !== "string" || text.trim() === "") throw new Error("text 必须是非空字符串");
+}
+
+/**
+ * 生成参数在进入重试循环前校验：这些值最终会交给 buildPackage，若不合法会
+ * 在**已经花掉一次 LLM 调用之后**才抛错，破坏 {ok:false} 契约；maxRounds 非法
+ * 更会让循环一轮不跑（NaN/0/负数）或永不结束（Infinity），且结束后没有任何
+ * 「参数非法」的信息——用户只能看到「0 轮后仍未通过校验：」。
+ */
+function assertGenerationParams({ seed, palette, width, height, maxRounds }) {
+  if (!Number.isInteger(maxRounds) || maxRounds < 1) {
+    throw new Error(`maxRounds 必须是 ≥1 的整数，收到 ${String(maxRounds)}`);
+  }
+  if (!Number.isInteger(seed) || seed < 0) throw new Error(`seed 必须是非负整数，收到 ${String(seed)}`);
+  if (!Object.hasOwn(PALETTES, palette)) throw new Error(`未知调色板 ${JSON.stringify(palette)}`);
+  for (const [name, value] of [["width", width], ["height", height]]) {
+    if (!Number.isInteger(value) || value < 100 || value > 4096) {
+      throw new Error(`${name} 必须是 100..4096 的整数，收到 ${String(value)}`);
+    }
+  }
 }
 
 /** 从 LLM 原始输出提取 JSON：剥 markdown 栅栏、截取首尾大括号。 */
@@ -87,6 +106,7 @@ export async function textToSkeleton({
   maxRounds = RETRY_TEMPERATURES.length,
 } = {}) {
   assertText(text);
+  assertGenerationParams({ seed, palette, width, height, maxRounds });
   if (!provider) throw new Error("必须提供 provider（createProvider 的产物）");
   const messages = [
     { role: "system", content: buildSystemPrompt() },
@@ -171,6 +191,7 @@ export async function textToSkeletons({
   maxRounds = RETRY_TEMPERATURES.length,
 } = {}) {
   assertText(text);
+  assertGenerationParams({ seed, palette, width, height, maxRounds });
   if (!provider) throw new Error("必须提供 provider（createProvider 的产物）");
 
   const plan = await planSubjects({ text, provider });
@@ -247,6 +268,10 @@ export async function textToSkeletons({
     fingerprint: pack.fingerprint,
     svg,
     perSubject,
+    // combo 没有单一「本轮」：把各主体的轮数/重试过程汇总，避免 CLI 打出
+    // 「✓ undefined 轮通过校验」、report.json 里遥测字段被 JSON.stringify 丢掉。
+    rounds: perSubject.reduce((sum, p) => sum + (p.rounds ?? 0), 0),
+    attempts: perSubject.map((p) => ({ subject: p.subject, attempts: p.attempts })),
     meta: {
       plan: PLAN_PROMPT_VERSION,
       planRounds: plan.rounds,

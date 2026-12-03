@@ -11,6 +11,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
+import { mkdtempSync, readdirSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -68,4 +70,18 @@ test("CLI: 合法参数仍正常出图（回归）", () => {
   assert.equal(r.code, 0, r.err);
   assert.match(r.out, /✓ \d+ 轮通过校验/);
   assert.match(r.out, /指纹: sha256:/);
+});
+
+test("CLI: --out 直接写入指定目录，不再多套一层 runs/", () => {
+  const dir = mkdtempSync(join(tmpdir(), "t2s-out-"));
+  try {
+    const r = run(["画一个雪人", "--out", dir, "--no-png"]);
+    assert.equal(r.code, 0, r.err);
+    const entries = readdirSync(dir);
+    assert.equal(entries.length, 1, `应只有一个 run 目录，实际: ${entries.join(", ")}`);
+    assert.ok(!entries.includes("runs"), "不应再嵌套 runs/");
+    assert.match(entries[0], /^t2s-\d+-42$/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });

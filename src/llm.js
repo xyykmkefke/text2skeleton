@@ -26,6 +26,16 @@ const MOCK_KEYWORDS = [
   { re: /猫|喵/, name: "cat", dir: join(ROOT, "..", "genart-runtime", "examples", "skeletons") },
 ];
 
+/** 把网关返回的 error 字段（字符串/对象）压成一句可诊断的话。 */
+function formatError(err) {
+  if (err === null || err === undefined) return "未知错误";
+  if (typeof err === "string") return err;
+  if (typeof err === "object" && typeof err.message === "string") {
+    return err.code ? `${err.message} (${err.code})` : err.message;
+  }
+  return JSON.stringify(err);
+}
+
 /**
  * OpenAI 兼容 chat 调用：先发非流式请求；若网关报错指向「仅支持流式」
  * （如 Genie BaaS 的 request_stream_required），自动降级为 SSE 累积。
@@ -54,19 +64,34 @@ export async function chatCompletion({ baseURL, apiKey, model, headers = {}, pay
     if (/stream/i.test(errText) || res.status === 400) {
       res = await post(true);
       if (!res.ok) throw new Error(`${label} HTTP ${res.status}: ${(await res.text()).slice(0, 300)}`);
-      return await readSSEContent(res);
+      return await readSSEContent(res, label);
     }
     throw new Error(`${label} HTTP ${res.status}: ${errText.slice(0, 300)}`);
   }
-  const data = await res.json();
-  return data.choices?.[0]?.message?.content ?? "";
+  // 200 也可能是错误信封（配额/鉴权），或干脆是网关的 HTML 错误页：
+  // 以前 res.json() 直接抛原始 SyntaxError、data.error 被 ?? "" 丢掉，
+  // 上游只看到空串，把真实原因误报成「LLM 输出为空」。
+  const raw = await res.text();
+  let data;
+  try {
+    data = JSON.parse(raw);
+  } catch {
+    throw new Error(`${label} HTTP ${res.status} 返回非 JSON 响应: ${raw.slice(0, 300)}`);
+  }
+  if (data && typeof data === "object" && data.error) {
+    throw new Error(`${label} 返回错误: ${formatError(data.error)}`);
+  }
+  return data?.choices?.[0]?.message?.content ?? "";
 }
 
 /** 解析 OpenAI 兼容 SSE 流，累积 delta.content。 */
-async function readSSEContent(res) {
+async function readSSEContent(res, label = "LLM") {
+  if (!res.body) throw new Error(`${label} 流式响应没有 body（HTTP ${res.status}）`);
   const decoder = new TextDecoder();
   let buffer = "";
   let content = "";
+  let streamError = null;
+  let finished = false;
   // 帧按空行分隔，但分隔符可能是 LF 也可能是 CRLF（SSE 规范两种都合法，
   // 部分网关固定用 CRLF）。只找 "\n\n" 会让整条流一帧都切不出来，
   // 最终返回空串——上游拿到 "" 后按「LLM 输出为空」重试，真实内容全被丢掉。
@@ -77,6 +102,12 @@ async function readSSEContent(res) {
       if (data === "[DONE]") return true;
       try {
         const parsed = JSON.parse(data);
+        // 200 的流里也会出现 error 帧（配额耗尽/鉴权失败），必须上抛，
+        // 否则会被当成空 delta 吞掉，最终只报「LLM 输出为空」。
+        if (parsed && typeof parsed === "object" && parsed.error) {
+          streamError = parsed.error;
+          return true;
+        }
         content += parsed.choices?.[0]?.delta?.content ?? "";
       } catch {
         /* 跳过非 JSON 帧 */
@@ -90,12 +121,17 @@ async function readSSEContent(res) {
     while ((idx = buffer.search(/\r?\n\r?\n/)) !== -1) {
       const frame = buffer.slice(0, idx);
       buffer = buffer.slice(idx + buffer.slice(idx).match(/^\r?\n\r?\n/)[0].length);
-      if (flush(frame)) return content;
+      if (flush(frame)) {
+        finished = true;
+        break;
+      }
     }
+    if (finished) break;
   }
   // 流结束时缓冲区里可能还剩最后一帧没有结尾空行（有些网关的收尾方式），
   // 直接丢弃会静默少掉一段正文，这里补一次 flush。
-  if (buffer.trim() !== "") flush(buffer);
+  if (!finished && buffer.trim() !== "") flush(buffer);
+  if (streamError) throw new Error(`${label} 流式返回错误: ${formatError(streamError)}`);
   return content;
 }
 
@@ -122,9 +158,11 @@ export function createProvider(options = {}) {
           const text = messages.find((m) => m.role === "user")?.content ?? "";
           return JSON.stringify({ layout: "row", subjects: [text.slice(0, 80)] });
         }
-        // 重试轮（最后一条 user 含「错误」）：换一个保证合法的输出
+        // 重试轮（最后一条 user 是 buildRetryMessage/规划修正提示）：换一个保证合法的输出。
+        // 不能只判「错误」二字——用户描述里出现「画一个显示错误提示的机器人」时，
+        // 首次请求就会被误判成重试轮，返回雪人骨架（与描述不符却 ok:true）。
         const last = messages[messages.length - 1]?.content ?? "";
-        if (typeof last === "string" && last.includes("错误")) {
+        if (typeof last === "string" && last.includes("请修正后")) {
           return JSON.stringify(loadSkeleton("snowman", join(ROOT, "fixtures")));
         }
         const text = messages.find((m) => m.role === "user")?.content ?? "";

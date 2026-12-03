@@ -110,6 +110,19 @@ test("textToSkeletons: 双主体 → combo 包，指纹确定性（同 seed 同�
   assert.equal(verifyPackage(r1.pack).ok, true);
 });
 
+test("textToSkeletons: combo 成功返回 rounds/attempts 汇总（CLI 不再打 undefined）", async () => {
+  const provider = createProvider({
+    kind: "scripted",
+    responses: ['{"layout":"row","subjects":["一只猫","一个雪人"]}', sk(cat), sk(snowman)],
+  });
+  const r = await textToSkeletons({ text: "画一只猫和一个雪人", provider, seed: 7 });
+  assert.equal(r.ok, true);
+  assert.equal(r.rounds, r.perSubject.reduce((s, p) => s + (p.rounds ?? 0), 0));
+  assert.equal(r.attempts.length, 2);
+  assert.deepEqual(r.attempts.map((a) => a.subject), ["一只猫", "一个雪人"]);
+  assert.ok(r.attempts.every((a) => Array.isArray(a.attempts)));
+});
+
 test("textToSkeletons: layout 参数覆盖规划器的方向", async () => {
   const provider = createProvider({
     kind: "scripted",

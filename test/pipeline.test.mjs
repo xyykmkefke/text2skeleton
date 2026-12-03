@@ -8,7 +8,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
-import { extractJSON, schemaErrors, deepValidate, textToSkeleton, RETRY_TEMPERATURES } from "../src/pipeline.js";
+import { extractJSON, schemaErrors, deepValidate, textToSkeleton, textToSkeletons } from "../src/pipeline.js";
 import { createProvider } from "../src/llm.js";
 import { verifyPackage } from "../src/genart.js";
 
@@ -142,7 +142,7 @@ test("pipeline: 3 轮全失败 → ok:false, 温度收紧", async () => {
   const r = await textToSkeleton({ text: "画一个雪人", provider, seed: 42 });
   assert.equal(r.ok, false);
   assert.equal(r.attempts.length, 3);
-  assert.deepEqual(r.attempts.map((a) => a.temperature), RETRY_TEMPERATURES);
+  assert.deepEqual(r.attempts.map((a) => a.temperature), [0.7, 0.4, 0.2]);
 });
 
 test("pipeline: maxRounds=1 限制轮数", async () => {
@@ -150,6 +150,42 @@ test("pipeline: maxRounds=1 限制轮数", async () => {
   const r = await textToSkeleton({ text: "画一个雪人", provider, seed: 42, maxRounds: 1 });
   assert.equal(r.ok, false);
   assert.equal(r.attempts.length, 1);
+});
+
+test("pipeline: 非法 maxRounds 在调用 provider 前被拒绝（不再 0 轮空报错）", async () => {
+  let calls = 0;
+  const provider = {
+    kind: "probe",
+    async chat() {
+      calls++;
+      throw new Error("不该被调用");
+    },
+  };
+  for (const bad of [NaN, 0, -1, 3.5, Infinity, "3"]) {
+    await assert.rejects(() => textToSkeleton({ text: "雪人", provider, maxRounds: bad }), /maxRounds 必须是 ≥1 的整数/);
+  }
+  assert.equal(calls, 0);
+});
+
+test("pipeline: 非法 seed/palette/宽高在调用 provider 前被拒绝", async () => {
+  let calls = 0;
+  const provider = {
+    kind: "probe",
+    async chat() {
+      calls++;
+      throw new Error("不该被调用");
+    },
+  };
+  await assert.rejects(() => textToSkeleton({ text: "雪人", provider, seed: -5 }), /seed 必须是非负整数/);
+  await assert.rejects(() => textToSkeleton({ text: "雪人", provider, palette: "bogus" }), /未知调色板/);
+  await assert.rejects(() => textToSkeleton({ text: "雪人", provider, width: 99 }), /width 必须是 100\.\.4096/);
+  await assert.rejects(() => textToSkeleton({ text: "雪人", provider, height: 5000 }), /height 必须是 100\.\.4096/);
+  assert.equal(calls, 0);
+});
+
+test("textToSkeletons: 非法 maxRounds 同口径拒绝", async () => {
+  const provider = createProvider({ kind: "mock" });
+  await assert.rejects(() => textToSkeletons({ text: "雪人", provider, maxRounds: NaN }), /maxRounds 必须是 ≥1 的整数/);
 });
 
 test("pipeline: 空串与纯空白输入一律拒绝（不伪造作品）", async () => {
@@ -181,6 +217,16 @@ test("mock provider: 猫关键词命中（跨仓库样例）", async () => {
   const r = await textToSkeleton({ text: "画一只坐着的橘猫", provider, seed: 7 });
   assert.equal(r.ok, true);
   assert.ok(r.skeleton.parts.some((p) => p.id === "whisker-l1"));
+});
+
+test("mock provider: 描述里含「错误」不再被误判成重试轮", async () => {
+  const botIds = JSON.parse(
+    readFileSync(join(ROOT, "..", "genart-runtime", "examples", "skeletons", "bot.json"), "utf8")
+  ).parts.map((p) => p.id);
+  const provider = createProvider({ kind: "mock" });
+  const r = await textToSkeleton({ text: "画一个显示错误提示的机器人", provider, seed: 7 });
+  assert.equal(r.ok, true);
+  assert.deepEqual(r.skeleton.parts.map((p) => p.id), botIds);
 });
 
 test("指纹确定性: 同骨架同 seed 一致, 异 seed 不同", async () => {
@@ -253,4 +299,87 @@ test("SSE: 末帧不带结尾空行时仍被收下", async () => {
     chat({ baseURL, payload: { model: "m", messages: [] } })
   );
   assert.equal(out, "AABB");
+});
+
+test("SSE: error 帧上抛真实原因，而不是返回空串被当成「输出为空」", async () => {
+  await assert.rejects(
+    () =>
+      withFakeStream(['data: {"error":{"message":"quota exceeded","code":429}}\n\n'], (baseURL, chat) =>
+        chat({ baseURL, payload: { model: "m", messages: [] } })
+      ),
+    /quota exceeded \(429\)/
+  );
+});
+
+test("SSE: 中文多字节被 chunk 切开仍能拼回", async () => {
+  const { createServer } = await import("node:http");
+  const { chatCompletion } = await import("../src/llm.js");
+  const frame = Buffer.from(sseFrame("雪人"));
+  const split = 12; // 落在「雪」的 UTF-8 字节中间
+  const server = createServer((req, res) => {
+    let body = "";
+    req.on("data", (c) => (body += c));
+    req.on("end", () => {
+      if (!/"stream":true/.test(body)) {
+        res.writeHead(400, { "content-type": "application/json" });
+        res.end(JSON.stringify({ error: "request_stream_required" }));
+        return;
+      }
+      res.writeHead(200, { "content-type": "text/event-stream" });
+      res.write(frame.subarray(0, split));
+      setTimeout(() => {
+        res.write(frame.subarray(split));
+        res.end("data: [DONE]\n\n");
+      }, 5);
+    });
+  });
+  await new Promise((r) => server.listen(0, "127.0.0.1", r));
+  try {
+    const out = await chatCompletion({ baseURL: `http://127.0.0.1:${server.address().port}`, payload: { model: "m", messages: [] } });
+    assert.equal(out, "雪人");
+  } finally {
+    server.close();
+  }
+});
+
+test("chatCompletion: 200 但 body 是 error 信封 → 抛出真实错误", async () => {
+  const { createServer } = await import("node:http");
+  const { chatCompletion } = await import("../src/llm.js");
+  const server = createServer((req, res) => {
+    req.resume();
+    req.on("end", () => {
+      res.writeHead(200, { "content-type": "application/json" });
+      res.end(JSON.stringify({ error: { message: "quota exceeded", code: 429 } }));
+    });
+  });
+  await new Promise((r) => server.listen(0, "127.0.0.1", r));
+  try {
+    await assert.rejects(
+      () => chatCompletion({ baseURL: `http://127.0.0.1:${server.address().port}`, payload: { model: "m", messages: [] } }),
+      /quota exceeded \(429\)/
+    );
+  } finally {
+    server.close();
+  }
+});
+
+test("chatCompletion: 200 但 body 不是 JSON → 可诊断错误而非原始 SyntaxError", async () => {
+  const { createServer } = await import("node:http");
+  const { chatCompletion } = await import("../src/llm.js");
+  const server = createServer((req, res) => {
+    req.resume();
+    req.on("end", () => {
+      res.writeHead(200, { "content-type": "text/html" });
+      res.end("<html>bad gateway</html>");
+    });
+  });
+  await new Promise((r) => server.listen(0, "127.0.0.1", r));
+  try {
+    await assert.rejects(
+      () => chatCompletion({ baseURL: `http://127.0.0.1:${server.address().port}`, payload: { model: "m", messages: [] } }),
+      /返回非 JSON 响应: <html>bad gateway<\/html>/
+    );
+  } finally {
+    server.close();
+  }
 });

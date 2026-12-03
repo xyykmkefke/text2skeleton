@@ -107,7 +107,9 @@ if (!Object.hasOwn(PALETTES, palette)) {
   console.error(`[text2skeleton] 未知调色板 ${JSON.stringify(palette)}，可选: ${Object.keys(PALETTES).join("|")}`);
   process.exit(1);
 }
-const outDir = args.out ? resolve(args.out, "runs") : join(HERE, "output", "runs");
+// --out 就是「输出目录」本身（帮助文本与 README 示例都这么写）；以前再拼一层
+// "runs"，`--out output/runs` 会写到 output/runs/runs/，与文档不符。
+const outDir = args.out ? resolve(args.out) : join(HERE, "output", "runs");
 const provider = createProvider(args.provider ? { kind: args.provider } : {});
 
 console.log(`[text2skeleton] schema=${SKELETON_SCHEMA_VERSION} provider=${provider.kind} seed=${seed} palette=${palette}`);
