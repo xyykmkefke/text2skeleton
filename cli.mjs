@@ -9,7 +9,7 @@
  * 产出（<out>/<slug>-<seed>/ 目录）：skeleton.json（骨架）、art.json（作品包·含指纹）、
  * render.svg / render.png（图）、report.json（轮数与过程）。
  */
-import { existsSync, mkdirSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join, dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Resvg } from "@resvg/resvg-js";
@@ -159,22 +159,34 @@ if (!result.ok) {
 
 const slug = `t2s-${Date.now()}-${seed}`;
 const runDir = join(outDir, slug);
-mkdirSync(runDir, { recursive: true });
-if (result.mode === "combo") {
-  writeFileSync(join(runDir, "skeletons.json"), JSON.stringify({ layout: result.layout, subjects: result.subjects, skeletons: result.skeletons }, null, 2));
-} else {
-  writeFileSync(join(runDir, "skeleton.json"), JSON.stringify(result.skeleton, null, 2));
+try {
+  mkdirSync(runDir, { recursive: true });
+  if (result.mode === "combo") {
+    writeFileSync(join(runDir, "skeletons.json"), JSON.stringify({ layout: result.layout, subjects: result.subjects, skeletons: result.skeletons }, null, 2));
+  } else {
+    writeFileSync(join(runDir, "skeleton.json"), JSON.stringify(result.skeleton, null, 2));
+  }
+  writeFileSync(join(runDir, "art.json"), JSON.stringify(result.pack, null, 2));
+  writeFileSync(join(runDir, "render.svg"), result.svg);
+  if (!args.noPng) {
+    const png = new Resvg(result.svg, { fitTo: { mode: "width", value: result.meta.width } }).render().asPng();
+    writeFileSync(join(runDir, "render.png"), png);
+  }
+  writeFileSync(
+    join(runDir, "report.json"),
+    JSON.stringify({ text, ok: true, rounds: result.rounds, totalRounds: result.totalRounds, attempts: result.attempts, ...result.meta }, null, 2)
+  );
+} catch (e) {
+  // 写到一半失败（磁盘满/权限/同名占位）时，原先会留下缺 png/report 的半成品
+  // run 目录并抛裸栈。这里清掉本轮目录并给出可诊断的错误。
+  try {
+    rmSync(runDir, { recursive: true, force: true });
+  } catch {
+    /* 清理失败不掩盖原始错误 */
+  }
+  console.error(`[text2skeleton] 写入产物失败，已清理半成品目录 ${runDir}: ${e.message}`);
+  process.exit(1);
 }
-writeFileSync(join(runDir, "art.json"), JSON.stringify(result.pack, null, 2));
-writeFileSync(join(runDir, "render.svg"), result.svg);
-if (!args.noPng) {
-  const png = new Resvg(result.svg, { fitTo: { mode: "width", value: result.meta.width } }).render().asPng();
-  writeFileSync(join(runDir, "render.png"), png);
-}
-writeFileSync(
-  join(runDir, "report.json"),
-  JSON.stringify({ text, ok: true, rounds: result.rounds, totalRounds: result.totalRounds, attempts: result.attempts, ...result.meta }, null, 2)
-);
 
 console.log(`[text2skeleton] ✓ ${result.rounds} 轮通过校验（mode=${result.mode ?? "single"}）`);
 if (result.mode === "combo") {

@@ -11,7 +11,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -19,14 +19,14 @@ import { fileURLToPath } from "node:url";
 const HERE = dirname(fileURLToPath(import.meta.url));
 const CLI = join(HERE, "..", "cli.mjs");
 
-function run(args) {
+function run(args, extraEnv = {}) {
   // 隔离环境：cli.mjs 的 createProvider({}) 会读 T2S_*，继承外部 env 会让测试
   // 改打真实端点（T2S_PROVIDER=openai）或直接失败。强制 mock 并清掉其余变量。
   const { T2S_PROVIDER, T2S_BASE_URL, T2S_API_KEY, T2S_MODEL, T2S_HEADERS, ...rest } = process.env;
   const r = spawnSync(process.execPath, [CLI, ...args], {
     encoding: "utf8",
     timeout: 60_000,
-    env: { ...rest, T2S_PROVIDER: "mock" },
+    env: { ...rest, T2S_PROVIDER: "mock", ...extraEnv },
   });
   return { code: r.status, out: r.stdout ?? "", err: r.stderr ?? "" };
 }
@@ -109,6 +109,24 @@ test("CLI: --out 指向已存在文件 → 明确报错且不进管线（不抛 
     assert.match(r.err, /--out 必须是一个目录/);
     assert.doesNotMatch(r.err, /mkdirSync|ENOTDIR/);
     assert.equal(r.out, "");
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("CLI: 写盘中途失败会清理半成品 run 目录并明确报错", () => {
+  const dir = mkdtempSync(join(tmpdir(), "t2s-wfail-"));
+  const frozen = 1700000000000; // 与 test/fixtures/freeze-date.cjs 一致
+  const runDir = join(dir, `t2s-${frozen}-42`);
+  // 预占 art.json 为目录，让 CLI 写完 skeleton.json 后在 art.json 处失败
+  mkdirSync(join(runDir, "art.json"), { recursive: true });
+  const preload = join(HERE, "fixtures", "freeze-date.cjs");
+  try {
+    const r = run(["画一个雪人", "--out", dir, "--no-png"], { NODE_OPTIONS: `--require ${preload}` });
+    assert.equal(r.code, 1);
+    assert.match(r.err, /写入产物失败，已清理半成品目录/);
+    assert.doesNotMatch(r.err, /at .*writeFileSync/);
+    assert.equal(existsSync(runDir), false, "半成品 run 目录应被清理");
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
