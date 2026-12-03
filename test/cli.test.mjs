@@ -11,7 +11,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, readdirSync, rmSync } from "node:fs";
+import { mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -94,6 +94,21 @@ test("CLI: 合法参数仍正常出图（回归）", () => {
     assert.match(r.out, /✓ \d+ 轮通过校验/);
     assert.match(r.out, /指纹: sha256:/);
     assert.equal(readdirSync(dir).length, 1);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("CLI: --out 指向已存在文件 → 明确报错且不进管线（不抛 ENOTDIR 栈）", () => {
+  const dir = mkdtempSync(join(tmpdir(), "t2s-outfile-"));
+  const asFile = join(dir, "not-a-dir");
+  writeFileSync(asFile, "x");
+  try {
+    const r = run(["画一个雪人", "--out", asFile, "--no-png"]);
+    assert.equal(r.code, 1);
+    assert.match(r.err, /--out 必须是一个目录/);
+    assert.doesNotMatch(r.err, /mkdirSync|ENOTDIR/);
+    assert.equal(r.out, "");
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

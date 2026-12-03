@@ -9,7 +9,7 @@
  * 产出（<out>/<slug>-<seed>/ 目录）：skeleton.json（骨架）、art.json（作品包·含指纹）、
  * render.svg / render.png（图）、report.json（轮数与过程）。
  */
-import { mkdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, statSync, writeFileSync } from "node:fs";
 import { join, dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Resvg } from "@resvg/resvg-js";
@@ -111,6 +111,20 @@ if (!Object.hasOwn(PALETTES, palette)) {
 // --out 就是「输出目录」本身（帮助文本与 README 示例都这么写）；以前再拼一层
 // "runs"，`--out output/runs` 会写到 output/runs/runs/，与文档不符。
 const outDir = args.out ? resolve(args.out) : join(HERE, "output", "runs");
+// --out 指向已存在的文件时，mkdirSync 会抛原始 ENOTDIR 栈，用户看不出是自己参数写错。
+// 在入口挡掉（此时还没调用 LLM，不浪费一次真实请求）。
+if (args.out && existsSync(outDir)) {
+  let isDir = false;
+  try {
+    isDir = statSync(outDir).isDirectory();
+  } catch {
+    /* 交给后续 mkdir 报错 */
+  }
+  if (!isDir) {
+    console.error(`[text2skeleton] --out 必须是一个目录，收到 ${JSON.stringify(args.out)}（该路径已存在且不是目录）`);
+    process.exit(1);
+  }
+}
 const provider = createProvider(args.provider ? { kind: args.provider } : {});
 
 console.log(`[text2skeleton] schema=${SKELETON_SCHEMA_VERSION} provider=${provider.kind} seed=${seed} palette=${palette}`);
