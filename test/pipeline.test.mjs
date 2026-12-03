@@ -551,3 +551,82 @@ test("SSE: [DONE] 之后同一 chunk 的 error 帧仍上抛", async () => {
     server.close();
   }
 });
+
+test("chatCompletion: 200 超过 1MiB 的响应被拒绝，不再全量缓冲", async () => {
+  const { createServer } = await import("node:http");
+  const { chatCompletion } = await import("../src/llm.js");
+  const server = createServer((req, res) => {
+    req.resume();
+    req.on("end", () => {
+      res.on("error", () => {});
+      res.writeHead(200, { "content-type": "application/json" });
+      res.write("x".repeat(1024 * 1024));
+      res.end("x".repeat(512 * 1024));
+    });
+  });
+  await new Promise((r) => server.listen(0, "127.0.0.1", r));
+  try {
+    await assert.rejects(
+      () => chatCompletion({ baseURL: `http://127.0.0.1:${server.address().port}`, payload: { model: "m", messages: [] } }),
+      /响应超过 1048576 字节上限/
+    );
+  } finally {
+    server.closeAllConnections?.();
+    server.close();
+  }
+});
+
+test("chatCompletion: 超大错误体只保留限量内容（错误文案仍然短）", async () => {
+  const { createServer } = await import("node:http");
+  const { chatCompletion } = await import("../src/llm.js");
+  const server = createServer((req, res) => {
+    req.resume();
+    req.on("end", () => {
+      res.on("error", () => {});
+      res.writeHead(500, { "content-type": "text/plain" });
+      res.write("E".repeat(200 * 1024));
+      res.end();
+    });
+  });
+  await new Promise((r) => server.listen(0, "127.0.0.1", r));
+  try {
+    await assert.rejects(
+      () => chatCompletion({ baseURL: `http://127.0.0.1:${server.address().port}`, payload: { model: "m", messages: [] } }),
+      (e) => /HTTP 500/.test(e.message) && e.message.length < 400
+    );
+  } finally {
+    server.closeAllConnections?.();
+    server.close();
+  }
+});
+
+test("chatCompletion: 流式累计超过 1MiB 被拒绝", async () => {
+  const { createServer } = await import("node:http");
+  const { chatCompletion } = await import("../src/llm.js");
+  const frame = `data: ${JSON.stringify({ choices: [{ delta: { content: "A".repeat(4000) } }] })}\n\n`;
+  const server = createServer((req, res) => {
+    let body = "";
+    req.on("data", (c) => (body += c));
+    req.on("end", () => {
+      if (!/"stream":true/.test(body)) {
+        res.writeHead(400, { "content-type": "application/json" });
+        res.end(JSON.stringify({ error: "request_stream_required" }));
+        return;
+      }
+      res.on("error", () => {});
+      res.writeHead(200, { "content-type": "text/event-stream" });
+      for (let i = 0; i < 400; i++) res.write(frame);
+      res.end("data: [DONE]\n\n");
+    });
+  });
+  await new Promise((r) => server.listen(0, "127.0.0.1", r));
+  try {
+    await assert.rejects(
+      () => chatCompletion({ baseURL: `http://127.0.0.1:${server.address().port}`, payload: { model: "m", messages: [] } }),
+      /流式响应超过 1048576 字节上限/
+    );
+  } finally {
+    server.closeAllConnections?.();
+    server.close();
+  }
+});

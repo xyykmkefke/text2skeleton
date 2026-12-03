@@ -70,6 +70,41 @@ function chatURL(baseURL) {
   return url.href;
 }
 
+// 上游响应体无上限时，被控/故障端点可在超时前推入巨量数据把 CLI/CI 打爆。
+// 错误体只用于诊断（最终只取前 300 字），200 正文正常是几十 KB 的骨架 JSON。
+const MAX_ERROR_BODY_BYTES = 64 * 1024;
+const MAX_RESPONSE_BYTES = 1024 * 1024;
+
+/** 按字节上限读取响应体：超过上限立即取消流并标记 truncated。 */
+async function readLimited(res, limitBytes) {
+  if (!res.body) return { text: "", truncated: false };
+  const reader = res.body.getReader();
+  const decoder = new TextDecoder();
+  let text = "";
+  let bytes = 0;
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      const remaining = limitBytes - bytes;
+      bytes += value.byteLength;
+      if (value.byteLength > remaining) {
+        if (remaining > 0) text += decoder.decode(value.subarray(0, remaining), { stream: true });
+        await reader.cancel().catch(() => {});
+        return { text: text + decoder.decode(), truncated: true };
+      }
+      text += decoder.decode(value, { stream: true });
+    }
+    return { text: text + decoder.decode(), truncated: false };
+  } finally {
+    try {
+      reader.releaseLock();
+    } catch {
+      /* 已 cancel */
+    }
+  }
+}
+
 /**
  * OpenAI 兼容 chat 调用：先发非流式请求；若网关报错指向「仅支持流式」
  * （如 Genie BaaS 的 request_stream_required），自动降级为 SSE 累积。
@@ -116,13 +151,16 @@ async function doChatCompletion({ baseURL, apiKey, model, headers = {}, payload,
     });
   let res = await post(false);
   if (!res.ok) {
-    const errText = await res.text();
+    const { text: errText } = await readLimited(res, MAX_ERROR_BODY_BYTES);
     // 仅在明确的「仅支持流式」信号下降级：笼统 400 或结构化 stream 错误码。
     // 以前 5xx 错误体里只要出现 "stream" 二字就会再发一次流式请求，把首个
     // 错误覆盖成第二次的（且重复计费）。
     if (res.status === 400 || /request_stream_required|only\s+stream/i.test(errText)) {
       res = await post(true);
-      if (!res.ok) throw new Error(`${label} HTTP ${res.status}: ${safe(await res.text()).slice(0, 300)}`);
+      if (!res.ok) {
+        const { text: retryErr } = await readLimited(res, MAX_ERROR_BODY_BYTES);
+        throw new Error(`${label} HTTP ${res.status}: ${safe(retryErr).slice(0, 300)}`);
+      }
       return await readSSEContent(res, label, safe);
     }
     throw new Error(`${label} HTTP ${res.status}: ${safe(errText).slice(0, 300)}`);
@@ -130,7 +168,8 @@ async function doChatCompletion({ baseURL, apiKey, model, headers = {}, payload,
   // 200 也可能是错误信封（配额/鉴权），或干脆是网关的 HTML 错误页：
   // 以前 res.json() 直接抛原始 SyntaxError、data.error 被 ?? "" 丢掉，
   // 上游只看到空串，把真实原因误报成「LLM 输出为空」。
-  const raw = await res.text();
+  const { text: raw, truncated } = await readLimited(res, MAX_RESPONSE_BYTES);
+  if (truncated) throw new Error(`${label} 响应超过 ${MAX_RESPONSE_BYTES} 字节上限`);
   let data;
   try {
     data = JSON.parse(raw);
@@ -174,7 +213,12 @@ async function readSSEContent(res, label = "LLM", safe = (s) => s) {
     }
     return false;
   };
+  let streamBytes = 0;
   for await (const chunk of res.body) {
+    streamBytes += chunk.byteLength;
+    if (streamBytes > MAX_RESPONSE_BYTES) {
+      throw new Error(`${label} 流式响应超过 ${MAX_RESPONSE_BYTES} 字节上限`);
+    }
     buffer += decoder.decode(chunk, { stream: true });
     let idx;
     let doneInChunk = false;
