@@ -184,3 +184,17 @@ test("generateComboIR: 骨架数组直接渲染（桥接导出可用）", () => 
   const svg = renderSVG(ir, pack.render);
   assert.ok(svg.includes("<svg"));
 });
+
+test("textToSkeletons: combo 打包失败 → stage=combo 带原因（不再伪装成主体 -1 失败）", async () => {
+  const provider = createProvider({
+    kind: "scripted",
+    responses: ['{"layout":"row","subjects":["一只猫","一个雪人"]}', sk(cat), sk(snowman)],
+  });
+  // 两个主体都合法，只有排布方向非法：报错必须指向 combo 参数，而不是某个主体
+  const r = await textToSkeletons({ text: "画一只猫和一个雪人", provider, seed: 7, layout: "diagonal" });
+  assert.equal(r.ok, false);
+  assert.equal(r.stage, "combo");
+  assert.match(r.error, /layout/);
+  assert.equal(r.failedSubject, undefined); // 没有主体失败，不该背这个锅
+  assert.deepEqual(r.perSubject.map((p) => p.ok), [true, true]);
+});
