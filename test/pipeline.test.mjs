@@ -383,3 +383,50 @@ test("chatCompletion: 200 但 body 不是 JSON → 可诊断错误而非原始 S
     server.close();
   }
 });
+
+// ————— 凭据不进错误输出 —————
+
+test("createProvider: 畸形 T2S_HEADERS 只报固定文案，不回显原值", () => {
+  const prev = process.env.T2S_HEADERS;
+  const secret = "SUPERSECRET-access-key-123";
+  process.env.T2S_HEADERS = `{"x-wb-webapp-access-key":"${secret}"`;
+  try {
+    assert.throws(
+      () => createProvider({ kind: "openai", baseURL: "http://x.test", apiKey: "k", model: "m" }),
+      (e) => /T2S_HEADERS 不是合法 JSON/.test(e.message) && !e.message.includes(secret)
+    );
+  } finally {
+    if (prev === undefined) delete process.env.T2S_HEADERS;
+    else process.env.T2S_HEADERS = prev;
+  }
+});
+
+test("chatCompletion: BASE_URL 含用户名/密码时拒绝且不回显密码", async () => {
+  const { chatCompletion } = await import("../src/llm.js");
+  await assert.rejects(
+    () => chatCompletion({ baseURL: "https://user:SUPERSECRET@example.invalid/v1", payload: { model: "m", messages: [] } }),
+    (e) => /不能包含用户名\/密码/.test(e.message) && !e.message.includes("SUPERSECRET")
+  );
+});
+
+test("chatCompletion: 上游错误体回显 apiKey 时脱敏", async () => {
+  const { createServer } = await import("node:http");
+  const { chatCompletion } = await import("../src/llm.js");
+  const key = "sk-super-secret-123";
+  const server = createServer((req, res) => {
+    req.resume();
+    req.on("end", () => {
+      res.writeHead(401, { "content-type": "application/json" });
+      res.end(JSON.stringify({ error: { message: `bad key ${key}` } }));
+    });
+  });
+  await new Promise((r) => server.listen(0, "127.0.0.1", r));
+  try {
+    await assert.rejects(
+      () => chatCompletion({ baseURL: `http://127.0.0.1:${server.address().port}`, apiKey: key, payload: { model: "m", messages: [] } }),
+      (e) => e.message.includes("***") && !e.message.includes(key)
+    );
+  } finally {
+    server.close();
+  }
+});

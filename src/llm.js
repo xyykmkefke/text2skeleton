@@ -37,19 +37,51 @@ function formatError(err) {
 }
 
 /**
+ * 上游响应体可能回显请求头；错误文案又会被 CLI/CI 原样打印。
+ * 把已知的 apiKey 与自定义头值从任何将输出的文本里抹掉，避免密钥进日志。
+ */
+function redact(text, secrets) {
+  let out = String(text);
+  for (const s of secrets) {
+    if (typeof s === "string" && s.length >= 4) out = out.split(s).join("***");
+  }
+  return out;
+}
+
+/**
+ * 构造 chat/completions URL。fetch 对含 userinfo 的 URL 会抛 TypeError 并
+ * 回显完整 URL（含密码），所以提前拒绝并给固定文案；非法 URL 也不回显原值。
+ */
+function chatURL(baseURL) {
+  let url;
+  try {
+    url = new URL(`${String(baseURL).replace(/\/$/, "")}/chat/completions`);
+  } catch {
+    throw new Error("baseURL 不是合法 URL");
+  }
+  if (url.username || url.password) {
+    throw new Error("baseURL 不能包含用户名/密码（凭据请用 apiKey 或自定义请求头）");
+  }
+  return url.href;
+}
+
+/**
  * OpenAI 兼容 chat 调用：先发非流式请求；若网关报错指向「仅支持流式」
  * （如 Genie BaaS 的 request_stream_required），自动降级为 SSE 累积。
  * headers 允许调用方补充自定义头（某些网关需要额外鉴权头）。
  * 默认 180s 超时（真实端点 TTFT 可达 28s，防端点挂起时闭环卡死）。
  */
 export async function chatCompletion({ baseURL, apiKey, model, headers = {}, payload, label = "LLM", timeoutMs = 180_000 }) {
-  const url = `${baseURL.replace(/\/$/, "")}/chat/completions`;
+  const url = chatURL(baseURL);
   // apiKey 缺省时不发 Authorization（某些网关用自定义头鉴权，Bearer 会被误判为会话令牌）
   const baseHeaders = {
     "content-type": "application/json",
     ...(apiKey ? { authorization: `Bearer ${apiKey}` } : {}),
     ...headers,
   };
+  // 错误文案里出现这些值时一律脱敏（上游可能回显请求头）。
+  const secrets = [apiKey, ...Object.values(headers)];
+  const safe = (text) => redact(text, secrets);
   const post = (stream) =>
     fetch(url, {
       method: "POST",
@@ -63,10 +95,10 @@ export async function chatCompletion({ baseURL, apiKey, model, headers = {}, pay
     // 有些 OpenAI 兼容网关仅支持流式（报错可能是 stream 字样，也可能笼统 400）——自动降级重试
     if (/stream/i.test(errText) || res.status === 400) {
       res = await post(true);
-      if (!res.ok) throw new Error(`${label} HTTP ${res.status}: ${(await res.text()).slice(0, 300)}`);
-      return await readSSEContent(res, label);
+      if (!res.ok) throw new Error(`${label} HTTP ${res.status}: ${safe(await res.text()).slice(0, 300)}`);
+      return await readSSEContent(res, label, safe);
     }
-    throw new Error(`${label} HTTP ${res.status}: ${errText.slice(0, 300)}`);
+    throw new Error(`${label} HTTP ${res.status}: ${safe(errText).slice(0, 300)}`);
   }
   // 200 也可能是错误信封（配额/鉴权），或干脆是网关的 HTML 错误页：
   // 以前 res.json() 直接抛原始 SyntaxError、data.error 被 ?? "" 丢掉，
@@ -76,16 +108,16 @@ export async function chatCompletion({ baseURL, apiKey, model, headers = {}, pay
   try {
     data = JSON.parse(raw);
   } catch {
-    throw new Error(`${label} HTTP ${res.status} 返回非 JSON 响应: ${raw.slice(0, 300)}`);
+    throw new Error(`${label} HTTP ${res.status} 返回非 JSON 响应: ${safe(raw).slice(0, 300)}`);
   }
   if (data && typeof data === "object" && data.error) {
-    throw new Error(`${label} 返回错误: ${formatError(data.error)}`);
+    throw new Error(`${label} 返回错误: ${safe(formatError(data.error))}`);
   }
   return data?.choices?.[0]?.message?.content ?? "";
 }
 
 /** 解析 OpenAI 兼容 SSE 流，累积 delta.content。 */
-async function readSSEContent(res, label = "LLM") {
+async function readSSEContent(res, label = "LLM", safe = (s) => s) {
   if (!res.body) throw new Error(`${label} 流式响应没有 body（HTTP ${res.status}）`);
   const decoder = new TextDecoder();
   let buffer = "";
@@ -131,7 +163,7 @@ async function readSSEContent(res, label = "LLM") {
   // 流结束时缓冲区里可能还剩最后一帧没有结尾空行（有些网关的收尾方式），
   // 直接丢弃会静默少掉一段正文，这里补一次 flush。
   if (!finished && buffer.trim() !== "") flush(buffer);
-  if (streamError) throw new Error(`${label} 流式返回错误: ${formatError(streamError)}`);
+  if (streamError) throw new Error(`${label} 流式返回错误: ${safe(formatError(streamError))}`);
   return content;
 }
 
@@ -177,7 +209,24 @@ export function createProvider(options = {}) {
     const baseURL = options.baseURL ?? process.env.T2S_BASE_URL;
     const apiKey = options.apiKey ?? process.env.T2S_API_KEY;
     const model = options.model ?? process.env.T2S_MODEL;
-    const headers = options.headers ?? (process.env.T2S_HEADERS ? JSON.parse(process.env.T2S_HEADERS) : {});
+    // T2S_HEADERS 里通常就是鉴权头。JSON.parse 的 SyntaxError 会被 Node 连
+    // 原始字符串一起打印（含密钥），所以这里只抛固定文案，绝不回显原值。
+    let headers = options.headers;
+    if (headers === undefined) {
+      const rawHeaders = process.env.T2S_HEADERS;
+      if (rawHeaders) {
+        try {
+          headers = JSON.parse(rawHeaders);
+        } catch {
+          throw new Error("T2S_HEADERS 不是合法 JSON（为避免泄漏，不回显原值）");
+        }
+        if (!headers || typeof headers !== "object" || Array.isArray(headers)) {
+          throw new Error("T2S_HEADERS 必须是 JSON 对象（形如 {\"x-auth\":\"...\"}）");
+        }
+      } else {
+        headers = {};
+      }
+    }
     if (!baseURL || !model || (!apiKey && !Object.keys(headers).length)) {
       throw new Error("openai provider 需要 T2S_BASE_URL / T2S_API_KEY / T2S_MODEL（或构造参数 baseURL/apiKey/model；网关用自定义头鉴权时可免 apiKey）");
     }
