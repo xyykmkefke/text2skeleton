@@ -244,3 +244,16 @@ test("textToSkeletons: combo 打包失败 → stage=combo 带原因（不再伪�
   assert.equal(r.failedSubject, undefined); // 没有主体失败，不该背这个锅
   assert.deepEqual(r.perSubject.map((p) => p.ok), [true, true]);
 });
+
+test("textToSkeletons: 画布小到排不下时返回 stage=combo，而不是抛出 rejection", async () => {
+  const provider = createProvider({
+    kind: "scripted",
+    responses: ['{"layout":"row","subjects":["一只猫","一个雪人"]}', sk(cat), sk(snowman)],
+  });
+  // width=1 能过参数校验，但 combo 的 cell≤0；generateComboIR 的抛错必须被归到 combo 失败
+  const r = await textToSkeletons({ text: "画一只猫和一个雪人", provider, seed: 1, width: 1, height: 1 });
+  assert.equal(r.ok, false);
+  assert.equal(r.stage, "combo");
+  assert.match(r.error, /放不下|cell/);
+  assert.deepEqual(r.perSubject.map((p) => p.ok), [true, true]);
+});

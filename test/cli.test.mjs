@@ -99,6 +99,19 @@ test("CLI: 合法参数仍正常出图（回归）", () => {
   }
 });
 
+test("CLI: 未知选项（如 --seed=7）明确报错，不再静默拼进描述", () => {
+  const dir = mkdtempSync(join(tmpdir(), "t2s-unknown-"));
+  try {
+    const r = run(["画猫", "--seed=7", "--out", dir, "--no-png"]);
+    assert.equal(r.code, 1);
+    assert.match(r.err, /未知选项 --seed=7/);
+    assert.equal(r.out, "");
+    assert.equal(readdirSync(dir).length, 0, "不应进入管线/写出产物");
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test("CLI: --out 指向已存在文件 → 明确报错且不进管线（不抛 ENOTDIR 栈）", () => {
   const dir = mkdtempSync(join(tmpdir(), "t2s-outfile-"));
   const asFile = join(dir, "not-a-dir");

@@ -62,6 +62,9 @@ function parseArgs(argv) {
     } else if (a === "--combo") args.combo = true;
     else if (a === "--no-png") args.noPng = true;
     else if (a === "--help" || a === "-h") args.help = true;
+    // 以 - 开头但未命中的 token 不能当描述：`--seed=7` 这类写法会静默失效，
+    // 还会把 "--seed=7" 拼进真实 LLM 的描述文本。
+    else if (a.startsWith("-")) return fail(`未知选项 ${a}（支持的选项见 --help）`);
     else args.positional.push(a);
   }
   return args;

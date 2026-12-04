@@ -214,6 +214,17 @@ test("pipeline: 首尾带空白的正常描述仍可通过", async () => {
   assert.ok(r.skeleton.parts.length > 0);
 });
 
+test("schema: 首段不是 M 在结构层被拒（不再白耗一轮深校验重试）", () => {
+  const bad = {
+    canvas: { width: 800, height: 800 },
+    parts: [{ id: "a", role: "body", width: 10, segments: [{ c: "L", x: 100, y: 100 }, { c: "L", x: 200, y: 200 }] }],
+  };
+  const errs = schemaErrors(bad);
+  assert.ok(errs && errs.length > 0);
+  // 合法骨架（首段 M）不受影响
+  assert.equal(schemaErrors(snowman()), null);
+});
+
 // ————— mock provider 全链路 + 指纹确定性 —————
 
 test("mock provider: 雪人关键词命中", async () => {
@@ -431,6 +442,31 @@ test("chatCompletion: BASE_URL 含用户名/密码时拒绝且不回显密码", 
     () => chatCompletion({ baseURL: "https://user:SUPERSECRET@example.invalid/v1", payload: { model: "m", messages: [] } }),
     (e) => /不能包含用户名\/密码/.test(e.message) && !e.message.includes("SUPERSECRET")
   );
+});
+
+test("chatCompletion: baseURL 带 query 时后缀拼到 pathname 上（query 保留不被污染）", async () => {
+  const { createServer } = await import("node:http");
+  const { chatCompletion } = await import("../src/llm.js");
+  let seen = "";
+  const server = createServer((req, res) => {
+    seen = req.url;
+    req.resume();
+    req.on("end", () => {
+      res.writeHead(200, { "content-type": "application/json" });
+      res.end(JSON.stringify({ choices: [{ message: { content: "ok" } }] }));
+    });
+  });
+  await new Promise((r) => server.listen(0, "127.0.0.1", r));
+  try {
+    const out = await chatCompletion({
+      baseURL: `http://127.0.0.1:${server.address().port}/v1?key=SECRET`,
+      payload: { model: "m", messages: [] },
+    });
+    assert.equal(out, "ok");
+    assert.equal(seen, "/v1/chat/completions?key=SECRET");
+  } finally {
+    server.close();
+  }
 });
 
 test("chatCompletion: 上游错误体回显 apiKey 时脱敏", async () => {

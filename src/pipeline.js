@@ -247,6 +247,8 @@ export async function textToSkeletons({
 
   const cleanLayout = layout ?? plan.layout ?? "row";
   let pack;
+  let ir;
+  let svg;
   try {
     pack = buildPackage({
       seed,
@@ -254,6 +256,11 @@ export async function textToSkeletons({
       params: { skeletons, palette, layout: cleanLayout },
       render: { target: "svg", width, height },
     });
+    // 排布/渲染也可能因画布过小（width=1 时 cell≤0）或参数越界抛错；
+    // 它们同属 combo 打包失败，必须在同一个 try 里，否则会逃逸
+    // textToSkeletons 文档承诺的 {ok:false, stage:"combo"}。
+    ir = generateComboIR(pack, pack.render);
+    svg = renderSVG(ir, pack.render);
   } catch (e) {
     // 打包失败与「某个主体语义失败」是两回事：这里每个主体都已通过校验，
     // 出错的是 combo 参数（layout/palette/gap 越界）。原先复用 stage:"semantic"
@@ -267,8 +274,6 @@ export async function textToSkeletons({
       meta: { plan: PLAN_PROMPT_VERSION, prompt: PROMPT_VERSION, schema: SKELETON_SCHEMA_VERSION, comboError: e.message },
     };
   }
-  const ir = generateComboIR(pack, pack.render);
-  const svg = renderSVG(ir, pack.render);
   // combo 没有单一「本轮」：rounds 取各主体中最大轮数（CLI 的「N 轮通过校验」
   // 与 --max-rounds 口径一致），totalRounds 保留各主体轮数之和供遥测。
   // 以前 rounds 是求和，2 个主体各 1 轮会显示「2 轮」，--max-rounds 1 下看似超限。

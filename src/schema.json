@@ -36,7 +36,20 @@
     "segments": {
       "type": "array",
       "minItems": 2,
-      "items": {
+      "description": "首段必须是 M（moveto）——genart 深校验强制 M-first，结构层先挡住能省一轮 LLM 重试。",
+      "items": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["c", "x", "y"],
+          "properties": {
+            "c": { "const": "M" },
+            "x": { "type": "number" },
+            "y": { "type": "number" }
+          }
+        }
+      ],
+      "additionalItems": {
         "oneOf": [
           {
             "type": "object",

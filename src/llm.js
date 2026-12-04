@@ -56,17 +56,21 @@ function redact(text, secrets) {
 /**
  * 构造 chat/completions URL。fetch 对含 userinfo 的 URL 会抛 TypeError 并
  * 回显完整 URL（含密码），所以提前拒绝并给固定文案；非法 URL 也不回显原值。
+ * 后缀必须拼到 pathname 上：直接字符串拼接会把 "/chat/completions" 接到
+ * query 后面（pathname 仍是 /v1，?key= 的值被污染）。
  */
 function chatURL(baseURL) {
   let url;
   try {
-    url = new URL(`${String(baseURL).replace(/\/$/, "")}/chat/completions`);
+    url = new URL(String(baseURL));
   } catch {
     throw new Error("baseURL 不是合法 URL");
   }
   if (url.username || url.password) {
     throw new Error("baseURL 不能包含用户名/密码（凭据请用 apiKey 或自定义请求头）");
   }
+  url.hash = "";
+  url.pathname = url.pathname.replace(/\/$/, "") + "/chat/completions";
   return url.href;
 }
 
