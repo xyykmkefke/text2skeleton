@@ -112,6 +112,32 @@ test("CLI: 未知选项（如 --seed=7）明确报错，不再静默拼进描述
   }
 });
 
+test("CLI: --layout 不带 --combo 时明确报错，不再静默忽略", () => {
+  const r = run(["雪人", "--layout", "row", "--no-png"]);
+  assert.equal(r.code, 1);
+  assert.match(r.err, /--layout 仅在 --combo 多主体模式下生效/);
+  assert.equal(r.out, "");
+});
+
+test("CLI: --out 空串被拒绝，不再静默落到仓库 output/runs", () => {
+  const r = run(["雪人", "--out", "", "--no-png"]);
+  assert.equal(r.code, 1);
+  assert.match(r.err, /--out 需要一个非空参数值/);
+  assert.equal(r.out, "");
+});
+
+test("CLI: 非法 --provider / T2S_PROVIDER 在入口明确报错，首行不是 llm.js 栈", () => {
+  const viaFlag = run(["画猫", "--provider", "bogus", "--no-png"]);
+  assert.equal(viaFlag.code, 1);
+  assert.match(viaFlag.err, /未知 provider "bogus"，可选: mock\|openai/);
+  assert.match(viaFlag.err.split("\n")[0], /未知 provider/, "首行就该是可读文案");
+  assert.doesNotMatch(viaFlag.err, /at createProvider|llm\.js:/);
+
+  const viaEnv = run(["画猫", "--no-png"], { T2S_PROVIDER: "bogus" });
+  assert.equal(viaEnv.code, 1);
+  assert.match(viaEnv.err.split("\n")[0], /未知 provider "bogus"/);
+});
+
 test("CLI: --out 指向已存在文件 → 明确报错且不进管线（不抛 ENOTDIR 栈）", () => {
   const dir = mkdtempSync(join(tmpdir(), "t2s-outfile-"));
   const asFile = join(dir, "not-a-dir");

@@ -53,7 +53,9 @@ function parseArgs(argv) {
       else args.maxRounds = value;
     } else if (a === "--palette" || a === "--out" || a === "--provider" || a === "--layout") {
       const v = argv[i + 1];
-      if (v === undefined || v.startsWith("--")) return fail(`${a} 需要一个参数值`);
+      // 空串也是「没给值」：`--out ""` 以前会被 falsy 判断静默当默认值，
+      // 产物悄悄落到仓库 output/runs。
+      if (v === undefined || v === "" || v.startsWith("--")) return fail(`${a} 需要一个${v === "" ? "非空" : ""}参数值`);
       i++;
       if (a === "--palette") args.palette = v;
       else if (a === "--out") args.out = v;
@@ -128,7 +130,20 @@ if (args.out && existsSync(outDir)) {
     process.exit(1);
   }
 }
-const provider = createProvider(args.provider ? { kind: args.provider } : {});
+// --layout 只对 combo 有意义：单主体路径根本不会用到它，静默忽略会让用户
+// 以为排布已生效。显式提示比悄悄无效更可诊断。
+if (args.layout !== undefined && !args.combo) {
+  console.error("[text2skeleton] --layout 仅在 --combo 多主体模式下生效，请加 --combo 或去掉 --layout");
+  process.exit(1);
+}
+// provider kind 也在入口校验：非法值交给 createProvider 会先打出 llm.js 的栈，
+// 用户看到的首行不是「未知 provider kind」。错误文案与 palette/seed 同口径。
+const providerKind = args.provider ?? process.env.T2S_PROVIDER ?? "mock";
+if (providerKind !== "mock" && providerKind !== "openai") {
+  console.error(`[text2skeleton] 未知 provider ${JSON.stringify(providerKind)}，可选: mock|openai`);
+  process.exit(1);
+}
+const provider = createProvider({ kind: providerKind });
 
 console.log(`[text2skeleton] schema=${SKELETON_SCHEMA_VERSION} provider=${provider.kind} seed=${seed} palette=${palette}`);
 console.log(`[text2skeleton] 描述: ${text}`);
