@@ -161,7 +161,9 @@ test("CLI: 写盘中途失败会清理半成品 run 目录并明确报错", () =
   mkdirSync(join(runDir, "art.json"), { recursive: true });
   const preload = join(HERE, "fixtures", "freeze-date.cjs");
   try {
-    const r = run(["画一个雪人", "--out", dir, "--no-png"], { NODE_OPTIONS: `--require ${preload}` });
+    // 路径含空格时必须加引号，且用正斜杠：NODE_OPTIONS 会把反斜杠当转义吃掉
+    const preloadUrl = preload.replaceAll("\\", "/");
+    const r = run(["画一个雪人", "--out", dir, "--no-png"], { NODE_OPTIONS: `--require "${preloadUrl}"` });
     assert.equal(r.code, 1);
     assert.match(r.err, /写入产物失败，已清理半成品目录/);
     assert.doesNotMatch(r.err, /at .*writeFileSync/);

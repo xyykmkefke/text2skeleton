@@ -8,7 +8,7 @@
 
 ```
 "画一只坐着的橘猫"（自然语言）
-   │  prompt-v1 模板（schema 规则 + role 槽位表 + 三条几何守则 + few-shot）
+   │  prompt-v2 模板（schema 规则 + role 槽位表 + 三条几何守则 + few-shot）
    │  LLM 调用（JSON mode）
    │  校验双保险：ajv(schema.json, draft-07) → genart validateSkeleton（单一真源）
    │  失败 → 结构化错误回喂 LLM 重试（≤3 轮，温度 0.7→0.4→0.2 收紧）
@@ -34,9 +34,9 @@ T2S_PROVIDER=openai T2S_BASE_URL=... T2S_API_KEY=... T2S_MODEL=... \
   node cli.mjs "一只戴圣诞帽的雪人" --seed 2026 --palette aubade
 
 # 选项: --seed / --palette(dorian|nocturne|aubade|rhapsody|reverie) / --out / --max-rounds / --no-png
-npm test          # 21 项测试
+npm test          # 84 项测试
 npm run t1        # T1 联调: 5 骨架 × 2 组合全过 genart 门禁
-node tools/e2e-acceptance.mjs   # T2 验收: 9 条描述 ≥8 通过（实测 9/9）
+node tools/e2e-acceptance.mjs   # T2 验收: 9 条描述 ≥8 通过（模拟口径 9/9；真实端点 7/9）
 ```
 
 CLI 产物（`<out>/<slug>/`）：`skeleton.json`（骨架）、`art.json`（作品包·含指纹）、
@@ -59,17 +59,17 @@ CLI 产物（`<out>/<slug>/`）：`skeleton.json`（骨架）、`art.json`（作
 | 里程碑 | 结果 |
 |---|---|
 | T1 联调（schema 冻结 + 样例 ≥5 过 genart） | ✅ 5 骨架 × 2 (seed,palette) 组合全过，渲染→看图核验 |
-| T2 语义 MVP（prompt + 校验重试 + CLI） | ✅ 36 测试全绿（含 combo 多主体 15 项）；10 条描述验收 **9/9 通过** |
+| T2 语义 MVP（prompt + 校验重试 + CLI） | ✅ 84 测试（含 combo 多主体 21 项）；10 条描述验收 **模拟口径 9/9；真实端点 7/9（见 docs/real-endpoint-verification.md）** |
 | T3 接入评估环 | ⬜ 待子项③ |
 
-验收口径（如实记录）：T2 的 10 条描述中，语义层 LLM 由强模型按 prompt-v1 人工模拟
-（`examples/e2e/`），管线全程跑真实校验与指纹计算。**openai provider 已实现但未经真实端点
-联调**——提供 `T2S_BASE_URL` / `T2S_API_KEY` / `T2S_MODEL` 后可用 `cli.mjs` 直接复验。
+验收口径（如实记录）：T2 的 10 条描述中，语义层 LLM 由强模型按 prompt-v2 人工模拟
+（`examples/e2e/`），管线全程跑真实校验与指纹计算；真实 OpenAI 兼容端点复验见
+`docs/real-endpoint-verification.md`（9 条中 7/9 通过）。
 
 ## 目录
 
 ```
-src/prompt.js      prompt-v1 模板（核心资产：规则 + 槽位表 + 几何守则 + few-shot）
+src/prompt.js      prompt-v2 模板（核心资产：规则 + 槽位表 + 几何守则 + few-shot）
 src/schema.json    skeleton/1 的 draft-07 JSON Schema
 src/llm.js         provider 抽象（scripted 测试 / mock 演示 / openai 兼容端点）
 src/pipeline.js    校验重试循环（ajv → genart 深校验 → buildPackage → 指纹）
@@ -85,3 +85,5 @@ tools/             t1-check / e2e-acceptance 验收脚本
 - 只承诺**单主体扁平插画**；写实照片不是目标（与扩散模型路线的分工见方向方案 §0）
 - 骨架表达力升级走 parts/shape 类型扩展，不动 schema 骨架（宁窄勿宽 v1）
 - `src/genart.js` 依赖同级目录的 `genart-runtime` 仓库克隆（MVP 口径；后续可改 npm 包）
+- prompt-v1 为历史版本；现行模板为 prompt-v2（坐标守则 + shape 防混淆 + 字段白名单），复验见
+  `docs/real-endpoint-verification.md`
