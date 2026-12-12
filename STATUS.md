@@ -5,7 +5,7 @@
 
 ## 状态
 
-- **版本**:0.1.0（package.json）
+- **版本**:1.0.0（package.json）
 - **当前里程碑**:T1 联调、T2 语义 MVP 完成；T3 接入评估环已具备（接入 eval-loop E3 闭环，跨仓一条命令 e2e 见 `repro-opt/e2e/run.mjs`）
 - **测试命令与数量**:`npm test`（`node --test`），**109 项**全绿
 - **最近验证**:2026-12-12
