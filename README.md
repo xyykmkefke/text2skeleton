@@ -60,7 +60,7 @@ CLI 产物（`<out>/<slug>/`）：`skeleton.json`（骨架）、`art.json`（作
 |---|---|
 | T1 联调（schema 冻结 + 样例 ≥5 过 genart） | ✅ 5 骨架 × 2 (seed,palette) 组合全过，渲染→看图核验 |
 | T2 语义 MVP（prompt + 校验重试 + CLI） | ✅ 84 测试（含 combo 多主体 21 项）；10 条描述验收 **模拟口径 9/9；真实端点 7/9（见 docs/real-endpoint-verification.md）** |
-| T3 接入评估环 | ⬜ 待子项③ |
+| T3 接入评估环 | ✅ 已接入 eval-loop E3（评分→回调→重渲染闭环）；跨仓一条命令 e2e 见 `repro-opt/e2e/run.mjs` |
 
 验收口径（如实记录）：T2 的 10 条描述中，语义层 LLM 由强模型按 prompt-v2 人工模拟
 （`examples/e2e/`），管线全程跑真实校验与指纹计算；真实 OpenAI 兼容端点复验见
