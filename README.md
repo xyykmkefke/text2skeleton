@@ -2,7 +2,7 @@
 
 > 一句话：**LLM 只填几何参数表，不画像素——把语言描述翻译成 genart 可直接消费的骨架 JSON**。
 > 上游：[genart-runtime](https://github.com/xyykmkefke/genart-runtime)（渲染与身份层）。
-> 本项目是「可验证文生图」方向三个子项中的②，路线图见方向方案 `../参考/立项方案.md`。
+> 本项目是「可验证文生图」方向三个子项中的②，路线图见方向方案 `../genart-runtime/docs/立项方案.md`。
 
 ## 它做什么
 
