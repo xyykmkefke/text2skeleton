@@ -9,6 +9,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       # 语义层测试依赖兄弟仓库 genart-runtime（相对路径 ../genart-runtime 导入）
+      # 兄弟仓以固定 commit 锁定，避免上游漂移导致 CI 意外失败；升级依赖时同步更新 ref（锁定日期 2026-12-17）
       - uses: actions/checkout@v4
         with:
           path: text2skeleton
@@ -16,6 +17,7 @@ jobs:
         with:
           repository: xyykmkefke/genart-runtime
           path: genart-runtime
+          ref: 419df0e55532ba66c8364499e763cadfd3396cfe
       - uses: actions/setup-node@v4
         with:
           node-version: 22
