@@ -1,5 +1,7 @@
 # text2skeleton · 可验证文生图的语义层
 
+> **已封存（2026-12-18）**：本仓库不再维护、不接受功能改动；内容保留供查阅与复用。封存原因与复用提示见 [STATUS.md](STATUS.md)；解封须先在工作区 `TODO.md` 封存登记表登记原因。
+
 > 一句话：**LLM 只填几何参数表，不画像素——把语言描述翻译成 genart 可直接消费的骨架 JSON**。
 > 上游：[genart-runtime](https://github.com/xyykmkefke/genart-runtime)（渲染与身份层）。
 > 本项目是「可验证文生图」方向三个子项中的②，路线图见方向方案 `../genart-runtime/docs/立项方案.md`。
